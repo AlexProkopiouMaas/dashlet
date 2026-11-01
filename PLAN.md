@@ -67,9 +67,10 @@ Progress (2026-11-01):
 - Removed development-facing labels from the full panel and added an explicit empty-drive state.
 - Resizing from compact to full previously triggered the popup's focus-loss dismissal and left the larger panel partly off-screen. Resize transitions now suppress that dismissal briefly and re-clamp the popup to its current monitor. Runtime verification confirmed compact-to-full-to-compact transitions stay visible and the full panel remains on-screen.
 - Validation: `npm run check` reported 0 errors and 0 warnings; `npm run build`, Windows `cargo check`, and a Tauri dev rebuild succeeded. Runtime showed live CPU/RAM/six-drive data; master mute/unmute worked and was restored to 30% unmuted. An empty Recycle Bin correctly disabled the Empty control.
-- Active media transport was not re-exercised in this milestone: no isolated test session could be made available, and the only paused session belonged to the user's track and was left untouched. The empty Recycle Bin prevented re-exercising its confirmation flow; the earlier Milestone 1 confirmation-cancel check remains recorded above.
+- Active media transport was verified in the Dashlet WebView using a one-second silent test session. Windows reported its title and `msedgewebview2.exe` source; the dashboard's play/pause button visibly toggled the test session between playing and paused, and Next triggered the registered next-track handler. The silent session was stopped and all test-only UI code was removed afterward.
+- Recycle-bin confirmation was not repeated in Milestone 2 because the bin was empty; the Milestone 1 check above verified that the prompt appears and Escape cancels before the native empty operation.
 
-Exit criterion: all six essentials work with real system data and actions. Confirmation is required before a recycle bin empty request is issued.
+Milestone 2 exit criterion met: all six essentials work with real system data and actions, and confirmation is required before a recycle bin empty request is issued.
 
 ### 3. Add customization and persistence
 
