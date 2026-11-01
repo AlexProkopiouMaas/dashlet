@@ -43,13 +43,17 @@ fn current_media() -> MediaStatus {
     use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
     let result = pollster::block_on(async {
         let manager = Manager::RequestAsync()?.await?;
+        if manager.GetSessions()?.Size()? == 0 {
+            return Ok::<_, windows::core::Error>(None);
+        }
         let session = manager.GetCurrentSession()?;
         let props = session.TryGetMediaPropertiesAsync()?.await?;
-        Ok::<_, windows::core::Error>((props.Title()?.to_string(), props.Artist()?.to_string(), session.SourceAppUserModelId()?.to_string()))
+        Ok(Some((props.Title()?.to_string(), props.Artist()?.to_string(), session.SourceAppUserModelId()?.to_string())))
     });
     match result {
-        Ok((title, artist, source)) => MediaStatus { available:true, title, artist, source, message:"Active Windows media session".into() },
-        Err(_) => MediaStatus { available:false, title:String::new(), artist:String::new(), source:String::new(), message:"No active media session".into() },
+        Ok(Some((title, artist, source))) => MediaStatus { available:true, title, artist, source, message:"Active Windows media session".into() },
+        Ok(None) => MediaStatus { available:false, title:String::new(), artist:String::new(), source:String::new(), message:"No active media session".into() },
+        Err(error) => MediaStatus { available:false, title:String::new(), artist:String::new(), source:String::new(), message:format!("Media status unavailable: {error}") },
     }
 }
 #[cfg(not(windows))]
