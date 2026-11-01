@@ -3,6 +3,7 @@ node_modules
 /build
 /.svelte-kit
 /package
+/src-tauri/icon-staging
 .env
 .env.*
 !.env.example
