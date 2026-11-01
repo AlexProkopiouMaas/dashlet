@@ -60,6 +60,14 @@ Current runtime notes (2026-11-01):
 
 Implement the compact dark panel with CPU sparkline, RAM bar, drive rows, volume controls, media controls, and recycle bin actions. Handle loading, absent media sessions, unavailable metadata, unsupported media commands, disconnected drives, and native API failures clearly.
 
+Progress (2026-11-01):
+- The default-minimal panel now includes CPU history, RAM usage, all detected drive rows, master volume/mute, media transport, recycle-bin actions, and popup/pin controls. Media transport is disabled when Windows reports no active session; missing track metadata has a readable fallback.
+- Media commands now surface Windows' unsupported-control response. Operation errors remain visible until dismissed instead of being cleared by the next periodic status refresh. Recycle-bin confirmation state resets even when the dialog is canceled or fails.
+- Removed development-facing labels from the full panel and added an explicit empty-drive state.
+- Resizing from compact to full previously triggered the popup's focus-loss dismissal and left the larger panel partly off-screen. Resize transitions now suppress that dismissal briefly and re-clamp the popup to its current monitor. Runtime verification confirmed compact-to-full-to-compact transitions stay visible and the full panel remains on-screen.
+- Validation: `npm run check` reported 0 errors and 0 warnings; `npm run build`, Windows `cargo check`, and a Tauri dev rebuild succeeded. Runtime showed live CPU/RAM/six-drive data; master mute/unmute worked and was restored to 30% unmuted. An empty Recycle Bin correctly disabled the Empty control.
+- The current runtime had no active Windows media session and an empty Recycle Bin, so media transport and the confirmation flow were not re-exercised in this milestone. The earlier Milestone 1 confirmation-cancel check remains recorded above.
+
 Exit criterion: all six essentials work with real system data and actions. Confirmation is required before a recycle bin empty request is issued.
 
 ### 3. Add customization and persistence

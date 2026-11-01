@@ -15,7 +15,7 @@ static DESKTOP_PINNED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static PANEL_PINNED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
-static TRAY_CLICK_RECENT: AtomicBool = AtomicBool::new(false);
+static SUPPRESS_POPUP_DISMISS: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static PANEL_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
@@ -59,16 +59,18 @@ fn current_media() -> MediaStatus { MediaStatus { available:false,title:String::
 fn control_media(action: String) -> Result<(), String> {
     #[cfg(windows)] {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
-        pollster::block_on(async {
+        let accepted = pollster::block_on(async {
             let manager = Manager::RequestAsync()?.await?;
             let session = manager.GetCurrentSession()?;
-            match action.as_str() {
-                "toggle" => { session.TryTogglePlayPauseAsync()?.await?; }
-                "next" => { session.TrySkipNextAsync()?.await?; }
+            let accepted = match action.as_str() {
+                "toggle" => session.TryTogglePlayPauseAsync()?.await?,
+                "next" => session.TrySkipNextAsync()?.await?,
                 _ => return Err(windows::core::Error::from_hresult(windows::core::HRESULT(0x80070057u32 as i32))),
-            }
-            Ok::<(),windows::core::Error>(())
-        }).map_err(|e| e.to_string())
+            };
+            Ok::<bool,windows::core::Error>(accepted)
+        }).map_err(|e| e.to_string())?;
+        if !accepted { return Err("The active media session does not support that control".into()); }
+        Ok(())
     }
     #[cfg(not(windows))] { let _=action; Err("Not supported".into()) }
 }
@@ -248,12 +250,18 @@ async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String>
 
 #[tauri::command]
 async fn set_panel_size(window: WebviewWindow, minimal: bool) -> Result<(), String> {
+    #[cfg(windows)] suppress_popup_dismissal();
     let size = if minimal {
         tauri::LogicalSize::new(370.0, 610.0)
     } else {
         tauri::LogicalSize::new(520.0, 900.0)
     };
-    window.set_size(size).map_err(|e| e.to_string())
+    window.set_size(size).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if !PANEL_PINNED.load(Ordering::Acquire) {
+        place_popup(&window, None)?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -404,6 +412,7 @@ fn place_popup(window: &WebviewWindow, tray_rect: Option<tauri::Rect>) -> Result
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let tray_position = tray_rect.map(|rect| rect.position.to_physical::<i32>(scale));
     let tray_size = tray_rect.map(|rect| rect.size.to_physical::<u32>(scale));
+    let current_position = window.outer_position().ok();
     let tray_center = tray_position.zip(tray_size).map(|(position, size)| {
         PhysicalPosition::new(position.x + size.width as i32 / 2, position.y + size.height as i32 / 2)
     });
@@ -416,6 +425,16 @@ fn place_popup(window: &WebviewWindow, tray_rect: Option<tauri::Rect>) -> Result
                 && point.x < area.position.x + area.size.width as i32
                 && point.y < area.position.y + area.size.height as i32
         }))
+        .or_else(|| {
+            let point = current_position?;
+            monitors.iter().find(|monitor| {
+                let area = monitor.work_area();
+                point.x >= area.position.x
+                    && point.y >= area.position.y
+                    && point.x < area.position.x + area.size.width as i32
+                    && point.y < area.position.y + area.size.height as i32
+            })
+        })
         .or_else(|| {
             let primary_position = window.primary_monitor().ok().flatten()?.position().to_owned();
             monitors.iter().find(|m| m.position() == &primary_position)
@@ -481,11 +500,7 @@ fn remove_window_chrome(window: &WebviewWindow) -> Result<(), String> {
 
 #[cfg(windows)]
 fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
-    TRAY_CLICK_RECENT.store(true, Ordering::Release);
-    std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(250));
-        TRAY_CLICK_RECENT.store(false, Ordering::Release);
-    });
+    suppress_popup_dismissal();
     if let Some(window) = panel_window(app) {
         if window.is_visible().unwrap_or(false) {
             let _ = window.hide();
@@ -497,6 +512,15 @@ fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
             let _ = window.set_focus();
         }
     }
+}
+
+#[cfg(windows)]
+fn suppress_popup_dismissal() {
+    SUPPRESS_POPUP_DISMISS.store(true, Ordering::Release);
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        SUPPRESS_POPUP_DISMISS.store(false, Ordering::Release);
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -556,7 +580,7 @@ pub fn run() {
                 let window = window.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(120));
-                    if !TRAY_CLICK_RECENT.load(Ordering::Acquire)
+                    if !SUPPRESS_POPUP_DISMISS.load(Ordering::Acquire)
                         && !PANEL_DIALOG_OPEN.load(Ordering::Acquire)
                     { let _ = window.hide(); }
                 });
