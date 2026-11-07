@@ -26,17 +26,17 @@ The measured app source is commit `9b1fcd4`; executable SHA-256 is `8212664CD013
 
 | Metric | Visible, 10 minutes | Hidden, 10 minutes |
 | --- | ---: | ---: |
-| Average total-machine CPU | 0.8350% | Pending |
-| Peak sampled CPU | 2.2928% | Pending |
-| Average working set | 411.68 MiB | Pending |
-| Peak working set | 431.12 MiB | Pending |
-| Private-byte change, first/last five steady samples | +3.80 MiB | Pending |
-| Handle change, first/last five steady samples | -41.4 | Pending |
-| Native visibility in steady samples | 272 visible / 0 hidden | Pending |
+| Average total-machine CPU | 0.8350% | 0.0042% |
+| Peak sampled CPU | 2.2928% | 0.1118% |
+| Average working set | 411.68 MiB | 413.04 MiB |
+| Peak working set | 431.12 MiB | 415.45 MiB |
+| Private-byte change, first/last five steady samples | +3.80 MiB | -0.04 MiB |
+| Handle change, first/last five steady samples | -41.4 | -16.0 |
+| Native visibility in steady samples | 272 visible / 0 hidden | 0 visible / 272 hidden |
 
-The visible run stayed within the CPU and working-set budgets. Private memory settled: means for successive two-minute windows from minute 4 onward were 207.18, 207.12 and 207.19 MiB. The visible steady sample range was 203.51–214.20 MiB. This establishes a stable late-run range during this observation, not a guarantee against every long-duration leak. The hidden run is still in progress.
+Both runs stayed within the average CPU and working-set budgets, with seven processes throughout. Private memory settled: means for successive visible two-minute windows from minute 4 onward were 207.18, 207.12 and 207.19 MiB. The visible steady sample range was 203.51–214.20 MiB; the following hidden run ended with essentially unchanged private bytes and fewer handles. No sustained growth was observed in this roughly 20-minute session. This does not rule out every long-duration or interaction-specific leak.
 
-Raw evidence: [visible CSV](milestone-4-resources/optimized-visible-10min.csv) and [visible summary](milestone-4-resources/optimized-visible-10min-summary.json).
+Raw evidence: [visible CSV](milestone-4-resources/optimized-visible-10min.csv), [visible summary](milestone-4-resources/optimized-visible-10min-summary.json), [hidden CSV](milestone-4-resources/optimized-hidden-10min.csv), and [hidden summary](milestone-4-resources/optimized-hidden-10min-summary.json).
 
 The earlier Milestone 3 baseline did not record visibility per sample and was collected with different connected drives/media state, so it cannot establish a controlled percentage improvement over the final release.
 
@@ -50,6 +50,7 @@ The earlier Milestone 3 baseline did not record visibility per sample and was co
 | Native command rejection | Invalid media command test returns an error before native transport execution. |
 | Global shortcut | Default hide/show from another app, replacement conflict preserving old key, startup conflict/retry, unrelated saved settings, invalid key, blank disable, and restart persistence verified live. Ten consecutive normal-window toggles retained the same HWND and tray-only styles. |
 | External updates | Silent native media session appeared/disappeared; native external volume change moved slider to 20% and restoration returned it to the original 30%. No media session correctly disables transport. |
+| Audio device / real media session changes | Windows Sound Settings switched output from the monitor to Realtek speakers; newly connected headphones then became the default at 25%. Dashlet's slider followed the current native endpoint and a real media session appeared correctly. User activity was detected in Sound Settings, so further input there stopped; the latest headphone selection was preserved. |
 | Keyboard and confirmation | Visible Tab ring, Space activation of Settings, confirmation Tab loop, Escape cancellation and focus restoration verified. Temporary bin probe restored intact; Empty was never confirmed. |
 | Startup/native identity | Final release: exactly one visible panel, tool-window=true, app-window=false, topmost=true. Issue #3 tracks remaining transition checks. |
 | Automated checks | 22 Rust tests and frontend drive-filter test pass; Svelte check has zero errors/warnings; frontend build and optimized Tauri build succeed. |
@@ -59,10 +60,12 @@ The earlier Milestone 3 baseline did not record visibility per sample and was co
 Perform these after resource measurements finish, using the normal release:
 
 1. Switch Full/Minimal/Settings and popup/always-on-top/desktop modes. All contents must remain visible; the panel must stay above the taskbar bounds; no separate application button should appear on the taskbar. Confirm desktop dragging still works in Minimal and Full.
-2. Switch the Windows default audio output to another available device and back, or disconnect/reconnect the current output. Check that Dashlet follows volume/mute and remains responsive. Also reopen after changing the output while hidden.
+2. Reopen after changing the output while Dashlet is hidden and confirm its slider/mute reflect the new output. Visible output changes and headphone connection were already verified above; no further output changes are made during the user's active Sound Settings session.
 3. Sleep and resume Windows with Dashlet open. Verify live CPU/RAM updates, accessible window position, media/audio controls and shortcut. History must not bridge a long sleep with old samples.
 4. With Dashlet pinned to the desktop, restart Windows Explorer when it is convenient to interrupt the desktop/taskbar. The panel and tray entry must recover, with live values, working controls and the shortcut.
 
 No Windows display settings are changed by the agent. Monitor removal, display scaling and desktop dragging were directly verified by the user in Milestone 3; the corresponding geometry regressions still pass. Actual new display transitions are not claimed for Milestone 4.
 
 Issues #2 and #3 remain open until the milestone PR merges. There is no configured GitHub Actions workflow in this repository; the local check results and native evidence are the current gate.
+
+End-of-run state: one normal release instance is running in the user's restored popup mode with Ctrl+Alt+D, green tint and 95% opacity. Native inspection reports tool-window=true, app-window=false, topmost=false; the popup is hidden and ready to open from its tray icon. No UI-test flags or dev server remain. The temporary Calculator helper was already closed externally; the user's Sound Settings window was left alone.

@@ -1,0 +1,19 @@
+﻿{
+    "Label":  "optimized-hidden-10min",
+    "StartedUtc":  "2026-11-07T17:25:15.8915754Z",
+    "ExecutableSha256":  "8212664CD0131078E8887835D6D14BBED7C77648189A93E39DA606E8A95191AC",
+    "DurationSeconds":  601.6,
+    "LogicalProcessors":  20,
+    "Samples":  287,
+    "AverageCpuPercent":  0.0042,
+    "PeakCpuPercent":  0.1118,
+    "AverageWorkingSetMiB":  413.04,
+    "PeakWorkingSetMiB":  415.45,
+    "PrivateMiBChange":  -0.04,
+    "HandlesChange":  -16,
+    "VisibleSamples":  0,
+    "HiddenSamples":  287,
+    "SteadyVisibleSamples":  0,
+    "SteadyHiddenSamples":  272,
+    "MaximumVisiblePanels":  0
+}
