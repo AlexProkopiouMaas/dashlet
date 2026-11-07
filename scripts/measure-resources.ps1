@@ -55,6 +55,8 @@ $previousCpu = @{}
 $previousElapsed = 0.0
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $logicalProcessors = [Environment]::ProcessorCount
+$csvPath = Join-Path $OutputDirectory "$Label.csv"
+$nextProgressAt = 60
 
 while ($clock.Elapsed.TotalSeconds -le $DurationSeconds) {
     # Restrict discovery to Dashlet and WebView2; do not record command lines.
@@ -84,7 +86,7 @@ while ($clock.Elapsed.TotalSeconds -le $DurationSeconds) {
     }
     $elapsed = $clock.Elapsed.TotalSeconds
     $cpuPercent = if ($previousElapsed -gt 0) { 100*$cpuDelta/($elapsed-$previousElapsed)/$logicalProcessors } else { 0 }
-    $samples.Add([pscustomobject]@{
+    $sample = [pscustomobject]@{
         ElapsedSeconds = [Math]::Round($elapsed,3)
         CpuPercent = [Math]::Round($cpuPercent,4)
         WorkingSetMiB = [Math]::Round($working/1MB,2)
@@ -92,13 +94,19 @@ while ($clock.Elapsed.TotalSeconds -le $DurationSeconds) {
         Processes = $count
         Handles = $handles
         VisiblePanels = [DashletMeasurement.Windows]::VisiblePanels($RootProcessId)
-    })
+    }
+    # Keep partial data if a terminal/server is interrupted during an extended run.
+    $sample | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8 -Append:($samples.Count -gt 0)
+    $samples.Add($sample)
+    if ($elapsed -ge $nextProgressAt) {
+        '{0}: {1:n0}s, CPU {2:n3}%, private {3:n2} MiB, handles {4}, visible panels {5}' -f $Label,$elapsed,$sample.CpuPercent,$sample.PrivateMiB,$sample.Handles,$sample.VisiblePanels
+        $nextProgressAt += 60
+    }
     $previousCpu = $currentCpu
     $previousElapsed = $elapsed
     Start-Sleep -Seconds $IntervalSeconds
 }
 
-$samples | Export-Csv -LiteralPath (Join-Path $OutputDirectory "$Label.csv") -NoTypeInformation -Encoding UTF8
 $steady = @($samples | Where-Object { $_.ElapsedSeconds -ge [Math]::Min(30,$DurationSeconds/4) })
 $first = @($steady | Select-Object -First 5)
 $last = @($steady | Select-Object -Last 5)
@@ -117,6 +125,8 @@ $summary = [pscustomobject]@{
     HandlesChange = [Math]::Round((($last | Measure-Object Handles -Average).Average-($first | Measure-Object Handles -Average).Average),1)
     VisibleSamples = @($samples | Where-Object VisiblePanels -gt 0).Count
     HiddenSamples = @($samples | Where-Object VisiblePanels -eq 0).Count
+    SteadyVisibleSamples = @($steady | Where-Object VisiblePanels -gt 0).Count
+    SteadyHiddenSamples = @($steady | Where-Object VisiblePanels -eq 0).Count
     MaximumVisiblePanels = ($samples | Measure-Object VisiblePanels -Maximum).Maximum
 }
 $summary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory "$Label-summary.json") -Encoding UTF8
