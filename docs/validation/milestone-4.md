@@ -52,17 +52,17 @@ The earlier Milestone 3 baseline did not record visibility per sample and was co
 | External updates | Silent native media session appeared/disappeared; native external volume change moved slider to 20% and restoration returned it to the original 30%. No media session correctly disables transport. |
 | Audio device / real media session changes | Windows Sound Settings switched output from the monitor to Realtek speakers; newly connected headphones then became the default at 25%. Dashlet's slider followed the current native endpoint and a real media session appeared correctly. User activity was detected in Sound Settings, so further input there stopped; the latest headphone selection was preserved. |
 | Keyboard and confirmation | Visible Tab ring, Space activation of Settings, confirmation Tab loop, Escape cancellation and focus restoration verified. Temporary bin probe restored intact; Empty was never confirmed. |
-| Startup/native identity | Final release: exactly one visible panel, tool-window=true, app-window=false, topmost=true. Issue #3 tracks remaining transition checks. |
+| Startup/native identity | Final release startup: exactly one visible panel, tool-window=true, app-window=false, topmost=true. The user confirmed manual check 1 passed: shortcut, views, modes, taskbar exclusion and desktop dragging. Issue #3 remains open until merge. |
 | Automated checks | 22 Rust tests and frontend drive-filter test pass; Svelte check has zero errors/warnings; frontend build and optimized Tauri build succeed. |
 
 ## Remaining native checks
 
 Perform these after resource measurements finish, using the normal release:
 
-1. Switch Full/Minimal/Settings and popup/always-on-top/desktop modes. All contents must remain visible; the panel must stay above the taskbar bounds; no separate application button should appear on the taskbar. Confirm desktop dragging still works in Minimal and Full.
-2. Reopen after changing the output while Dashlet is hidden and confirm its slider/mute reflect the new output. Visible output changes and headphone connection were already verified above; no further output changes are made during the user's active Sound Settings session.
-3. Sleep and resume Windows with Dashlet open. Verify live CPU/RAM updates, accessible window position, media/audio controls and shortcut. History must not bridge a long sleep with old samples.
-4. With Dashlet pinned to the desktop, restart Windows Explorer when it is convenient to interrupt the desktop/taskbar. The panel and tray entry must recover, with live values, working controls and the shortcut.
+1. **Passed, user-confirmed:** Ctrl+Alt+D, Full/Minimal/Settings, popup/always-on-top/desktop modes, complete visible contents, taskbar exclusion and desktop dragging.
+2. **Result pending:** reopen after changing the output while Dashlet is hidden and confirm its slider/mute reflect the new output. Visible output changes and headphone connection were already verified above; no further output changes are made during the user's active Sound Settings session.
+3. **Not yet performed, user-confirmed:** sleep and resume Windows with Dashlet open. Verify live CPU/RAM updates, accessible window position, media/audio controls and shortcut. History must not bridge a long sleep with old samples.
+4. **Reported failure awaiting details:** with Dashlet pinned to the desktop, restart Windows Explorer. The panel and tray entry must recover, with live values, working controls and the shortcut. The user selected this check as failed, but the follow-up clarified only that check 1 passed and sleep was not tested. Clarification of the Explorer outcome is requested before filing a distinct bug or choosing a fix. Read-only inspection found the release process still responsive with a new desktop panel HWND; this alone does not prove full recovery.
 
 No Windows display settings are changed by the agent. Monitor removal, display scaling and desktop dragging were directly verified by the user in Milestone 3; the corresponding geometry regressions still pass. Actual new display transitions are not claimed for Milestone 4.
 
