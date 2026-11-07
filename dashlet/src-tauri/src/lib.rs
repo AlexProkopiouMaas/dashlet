@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 mod sampler;
+mod shortcuts;
 mod integration_events;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -30,9 +31,10 @@ struct UserSettings {
     mode: String,
     locked: bool,
     position: Option<(i32, i32)>,
+    shortcut: String,
 }
 impl Default for UserSettings {
-    fn default() -> Self { Self { version: 2, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None } }
+    fn default() -> Self { Self { version: 2, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None, shortcut: "Ctrl+Alt+D".into() } }
 }
 fn settings_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -69,12 +71,20 @@ fn save_settings(app: tauri::AppHandle, mut settings: UserSettings) -> Result<()
     settings.version = 2;
     if !settings.tint.starts_with('#') || settings.tint.len() != 7 || !settings.tint[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err("Tint must be a six-digit hex color".into()); }
     settings.opacity = settings.opacity.clamp(35, 100);
+    settings.shortcut=settings.shortcut.trim().into();
     let path = settings_path(&app)?;
-    persist_settings(&path,&settings)?;
+    let previous=load_settings(app.clone())?;
+    let old_registration=if previous.shortcut!=settings.shortcut{Some(shortcuts::configure(&app,&settings.shortcut)?)}else{None};
+    if let Err(error)=persist_settings(&path,&settings){
+        if let Some(old)=old_registration{let _=shortcuts::configure(&app,&old);}
+        return Err(error);
+    }
     sampler::configure(&settings);
     Ok(())
 }
 
+#[tauri::command]
+fn shortcut_status()->Option<String>{shortcuts::status()}
 fn clamp_window_position(x:i32,y:i32, monitor:tauri::PhysicalPosition<i32>, monitor_size:tauri::PhysicalSize<u32>, panel_size:tauri::PhysicalSize<u32>) -> (i32,i32) {
     let left=monitor.x; let top=monitor.y;
     let max_x=(left+monitor_size.width as i32-panel_size.width.min(monitor_size.width) as i32).max(left);
@@ -920,10 +930,12 @@ fn suppress_popup_dismissal() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, shortcut_status, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(|app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
+            shortcuts::initialize(app.handle(),&saved.shortcut);
             sampler::start(app.handle().clone(),&saved);
             #[cfg(windows)]
             if cfg!(debug_assertions) && std::env::var_os("DASHLET_KEEP_POPUP_OPEN").is_some() {
