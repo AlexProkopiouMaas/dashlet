@@ -1040,6 +1040,12 @@ mod milestone_three_tests {
     use super::*;
 
     #[test]
+    fn invalid_media_action_is_rejected_before_any_native_control() {
+        let result=tauri::async_runtime::block_on(control_media("invalid".into()));
+        assert_eq!(result,Err("Unknown media action".into()));
+    }
+
+    #[test]
     fn existing_v2_settings_gain_shortcut_without_losing_preferences() {
         let legacy:UserSettings=serde_json::from_str(r##"{"version":2,"tint":"#25ef3c","hidden":["cpu"]}"##).unwrap();
         let restored=normalize_settings(legacy);

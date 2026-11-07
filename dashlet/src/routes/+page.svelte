@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
+  import { isDriveVisible } from '$lib/drive-selection';
 
   type Probe = { cpu_percent:number; cpu_history:number[]; memory_used:number; memory_total:number; drives:{name:string;total:number;available:number}[]; media:{available:boolean;title:string;artist:string;source:string;message:string}; audio:{volume:number;muted:boolean;available:boolean;message:string}; recycle_bin:{available:boolean;items:number;bytes:number;message:string} };
   type Settings = {version:number;sections:string[];hidden:string[];drives:string[];all_drives:boolean;tint:string;opacity:number;mode:string;locked:boolean;position:[number,number]|null;shortcut:string};
@@ -60,7 +61,7 @@
   function endDrag(e:PointerEvent){if(dragPointerId!==e.pointerId)return;if(!dragStart){dragReleased=true;return;}dragging=false;dragReleased=false;dragPointerId=null;dragStart=null;pendingDragPoint=null;if(!applyingDragPosition&&!queuedDragPosition)saveSettings();}
   function cancelDrag(e:PointerEvent){if(dragPointerId!==e.pointerId)return;dragging=false;dragReleased=false;dragPointerId=null;dragStart=null;pendingDragPoint=null;queuedDragPosition=null;}
   function sectionVisible(id:string){return !settings.hidden.includes(id);}
-  function driveVisible(name:string){return settings.all_drives||settings.drives.includes(name);}
+  function driveVisible(name:string){return isDriveVisible(name,settings);}
   function setDriveVisible(name:string,visible:boolean){const all=probe?.drives.map(d=>d.name)??[];if(settings.all_drives){settings.all_drives=false;settings.drives=all;}settings.drives=visible?[...new Set([...settings.drives,name])]:settings.drives.filter(d=>d!==name);if(all.length>0&&all.every(d=>settings.drives.includes(d))){settings.all_drives=true;settings.drives=[];}saveSettings();}
   // Turning off "all drives" starts with an empty custom selection so the user
   // can pick the drives they actually want to see.
