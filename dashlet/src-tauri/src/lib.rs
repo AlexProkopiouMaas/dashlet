@@ -160,7 +160,7 @@ fn set_window_screen_position(window: &WebviewWindow, x: i32, y: i32) -> Result<
     use windows_sys::Win32::{
         Foundation::POINT,
         Graphics::Gdi::ScreenToClient,
-        UI::WindowsAndMessaging::{GetParent, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW},
+        UI::WindowsAndMessaging::{GetParent, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER},
     };
 
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
@@ -170,7 +170,7 @@ fn set_window_screen_position(window: &WebviewWindow, x: i32, y: i32) -> Result<
         if unsafe { ScreenToClient(parent, &mut point) } == 0 {
             return Err("Could not convert the panel position to desktop coordinates".into());
         }
-        if unsafe { SetWindowPos(hwnd.0, std::ptr::null_mut(), point.x, point.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW) } == 0 {
+        if unsafe { SetWindowPos(hwnd.0, std::ptr::null_mut(), point.x, point.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) } == 0 {
             return Err("Windows could not move Dashlet on the desktop".into());
         }
         Ok(())
@@ -199,6 +199,49 @@ static SUPPRESS_POPUP_DISMISS: AtomicBool = AtomicBool::new(false);
 static PANEL_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static RECOVERED_WINDOW_ID: AtomicUsize = AtomicUsize::new(1);
+#[cfg(windows)]
+static PENDING_PANEL_STARTUP: OnceLock<Mutex<Option<(String, Instant)>>> = OnceLock::new();
+
+fn panel_app_url() -> tauri::WebviewUrl {
+    // Tauri maps exact index.html to the app root. Appending a query here
+    // instead navigates SvelteKit to /index.html, which is not a page route.
+    tauri::WebviewUrl::App("index.html".into())
+}
+
+#[cfg(windows)]
+fn pending_panel_startup(label: &str) -> Option<Instant> {
+    PENDING_PANEL_STARTUP.get()?.lock().ok()?.as_ref()
+        .filter(|(pending, _)| pending == label).map(|(_, started)| *started)
+}
+
+#[cfg(windows)]
+fn clear_pending_panel_startup(label: &str) -> bool {
+    let Some(pending) = PENDING_PANEL_STARTUP.get() else { return false; };
+    let Ok(mut pending) = pending.lock() else { return false; };
+    if pending.as_ref().is_some_and(|(current, _)| current == label) {
+        *pending = None;
+        true
+    } else { false }
+}
+
+fn present_panel(window: &WebviewWindow, focus: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    if pending_panel_startup(window.label()).is_some() { return Ok(()); }
+    window.show().map_err(|error| error.to_string())?;
+    if focus { window.set_focus().map_err(|error| error.to_string())?; }
+    Ok(())
+}
+
+#[tauri::command]
+fn complete_panel_startup(window: WebviewWindow) -> Result<(), String> {
+    #[cfg(windows)]
+    if clear_pending_panel_startup(window.label()) {
+        // The dashboard has loaded settings, fitted its contents, and restored
+        // its final screen position. Do not expose temporary recovery bounds.
+        window.show().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
 
 #[cfg(windows)]
 fn popup_should_dismiss(pinned: bool, dialog_open: bool, suppression_active: bool) -> bool {
@@ -349,8 +392,9 @@ fn bin_status() -> BinStatus { BinStatus { available:false, items:0, bytes:0, me
 
 #[tauri::command]
 fn system_probe(window:WebviewWindow,force:Option<bool>) -> Option<Probe> {
-    if !window.is_visible().unwrap_or(false) {return None;}
-    if force.unwrap_or(false) {sampler::request_controls();}
+    // A replacement document needs cached data to fit itself before appearing.
+    // Hidden callers never trigger native reads; normal hidden views have no timer.
+    if window.is_visible().unwrap_or(false) && force.unwrap_or(false) {sampler::request_controls();}
     sampler::snapshot()
 }
 
@@ -423,7 +467,7 @@ async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String>
                     return Err(error);
                 }
             }
-            window.show().map_err(|e| e.to_string())
+            present_panel(&window, false)
         },
         "top" => {
             #[cfg(windows)] {
@@ -435,7 +479,7 @@ async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String>
                 }
             }
             window.set_always_on_top(true).map_err(|e| e.to_string())?;
-            window.show().map_err(|e| e.to_string())
+            present_panel(&window, false)
         },
         "popup" => {
             #[cfg(windows)] {
@@ -444,8 +488,7 @@ async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String>
                 PANEL_PINNED.store(false, Ordering::Release);
             }
             window.set_always_on_top(false).map_err(|e| e.to_string())?;
-            window.show().map_err(|e| e.to_string())?;
-            window.set_focus().map_err(|e| e.to_string())
+            present_panel(&window, true)
         },
         _ => return Err("Unknown pin mode".into()),
     }.map_err(|e| e.to_string())
@@ -573,7 +616,7 @@ fn desktop_worker() -> Result<windows_sys::Win32::Foundation::HWND, String> {
 fn attach_to_desktop(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::{
         Graphics::Gdi::ScreenToClient,
-        UI::WindowsAndMessaging::{GetParent,GetWindowLongPtrW,GetWindowRect,IsWindow,SetParent,SetWindowLongPtrW,SetWindowPos,GWL_STYLE,HWND_TOP,SWP_FRAMECHANGED,SWP_SHOWWINDOW,WS_CHILD,WS_POPUP},
+        UI::WindowsAndMessaging::{GetParent,GetWindowLongPtrW,GetWindowRect,IsWindow,SetParent,SetWindowLongPtrW,SetWindowPos,GWL_STYLE,HWND_TOP,SWP_FRAMECHANGED,WS_CHILD,WS_POPUP},
         Foundation::{POINT,RECT},
     };
     remove_window_chrome(window)?;
@@ -591,7 +634,7 @@ fn attach_to_desktop(window: &WebviewWindow) -> Result<(), String> {
         SetParent(hwnd.0, parent);
         if GetParent(hwnd.0) != parent { return Err("Windows did not attach Dashlet to the desktop surface".into()); }
         if ScreenToClient(parent, &mut position) == 0 { return Err("Could not preserve Dashlet's screen position on the desktop".into()); }
-        if SetWindowPos(hwnd.0, HWND_TOP, position.x, position.y, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW) == 0 {
+        if SetWindowPos(hwnd.0, HWND_TOP, position.x, position.y, width, height, SWP_FRAMECHANGED) == 0 {
             return Err("Windows could not place Dashlet on the desktop surface".into());
         }
     }
@@ -622,31 +665,37 @@ fn panel_window(app: &tauri::AppHandle) -> Option<WebviewWindow> {
 fn recreate_desktop_panel(app: &tauri::AppHandle) -> Result<(), String> {
     let id = RECOVERED_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
     let label = format!("recovered-{id}");
-    let window = tauri::WebviewWindowBuilder::new(
-        app,
-        label,
-        tauri::WebviewUrl::App("index.html?desktop=1".into()),
-    )
-    .title("dashlet")
-    .inner_size(520.0, 900.0)
-    .decorations(false)
-    .resizable(false)
-    .maximizable(false)
-    .minimizable(false)
-    .skip_taskbar(true)
-    .transparent(true)
-    .shadow(false)
-    .visible(false)
-    .build()
-    .map_err(|e| e.to_string())?;
-    attach_to_desktop(&window)?;
-    Ok(())
+    let saved = load_settings(app.clone()).unwrap_or_default();
+    *PENDING_PANEL_STARTUP.get_or_init(|| Mutex::new(None)).lock()
+        .map_err(|_| "Panel recovery state is unavailable")? = Some((label.clone(), Instant::now()));
+    let result = (|| {
+        let window = tauri::WebviewWindowBuilder::new(app, label.clone(), panel_app_url())
+            .title("dashlet")
+            .inner_size(520.0, 650.0)
+            .decorations(false)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .skip_taskbar(true)
+            .transparent(true)
+            .shadow(false)
+            .visible(false)
+            .build()
+            .map_err(|e| e.to_string())?;
+        if let Some((x, y)) = saved.position {
+            set_panel_position_inner(&window, x, y)?;
+        }
+        attach_to_desktop(&window)?;
+        Ok(())
+    })();
+    if result.is_err() { clear_pending_panel_startup(&label); }
+    result
 }
 
 #[cfg(windows)]
 fn detach_from_desktop(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::{
-        UI::WindowsAndMessaging::{GetWindowLongPtrW,GetWindowRect,SetParent,SetWindowLongPtrW,SetWindowPos,GWL_STYLE,HWND_TOP,SWP_FRAMECHANGED,SWP_SHOWWINDOW,WS_CHILD,WS_POPUP},
+        UI::WindowsAndMessaging::{GetWindowLongPtrW,GetWindowRect,SetParent,SetWindowLongPtrW,SetWindowPos,GWL_STYLE,HWND_TOP,SWP_FRAMECHANGED,WS_CHILD,WS_POPUP},
         Foundation::RECT,
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
@@ -658,7 +707,7 @@ fn detach_from_desktop(window: &WebviewWindow) -> Result<(), String> {
         SetParent(hwnd.0, std::ptr::null_mut());
         let style = GetWindowLongPtrW(hwnd.0, GWL_STYLE) as u32;
         SetWindowLongPtrW(hwnd.0, GWL_STYLE, ((style & !WS_CHILD) | WS_POPUP) as isize);
-        if SetWindowPos(hwnd.0, HWND_TOP, rect.left, rect.top, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW) == 0 {
+        if SetWindowPos(hwnd.0, HWND_TOP, rect.left, rect.top, width, height, SWP_FRAMECHANGED) == 0 {
             return Err("Windows could not restore the panel window".into());
         }
     }
@@ -670,13 +719,15 @@ fn show_panel(app: &tauri::AppHandle) {
     #[cfg(not(windows))] let window = app.get_webview_window("main");
     if let Some(window) = window {
         #[cfg(windows)]
+        if pending_panel_startup(window.label()).is_some() { return; }
+        #[cfg(windows)]
         if !PANEL_PINNED.load(Ordering::Acquire) { let _ = place_popup(&window, last_tray_rect()); }
         let _ = window.show();
         let _ = window.set_focus();
     } else {
         let app = app.clone();
         std::thread::spawn(move || {
-            let builder = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into()))
+            let builder = tauri::WebviewWindowBuilder::new(&app, "main", panel_app_url())
                 .title("dashlet").inner_size(370.0,540.0).visible(false).decorations(false).resizable(false).maximizable(false).minimizable(false).skip_taskbar(true).transparent(true).shadow(false);
             if let Ok(window) = builder.build() {
                 #[cfg(windows)] { let _ = place_popup(&window,last_tray_rect()); }
@@ -904,7 +955,7 @@ fn accept_tray_toggle() -> bool {
 fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
     if PANEL_PINNED.load(Ordering::Acquire) {
         if let Some(window) = panel_window(app) {
-            if !window.is_visible().unwrap_or(false) { let _ = window.show(); }
+            if !window.is_visible().unwrap_or(false) { let _ = present_panel(&window, false); }
         }
         return;
     }
@@ -943,7 +994,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, shortcut_status, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(|app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);
@@ -995,6 +1046,16 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     if !PANEL_PINNED.load(Ordering::Acquire) { continue; }
                     if let Some(window) = panel_window(&app_handle) {
+                        if let Some(started) = pending_panel_startup(window.label()) {
+                            if started.elapsed() >= std::time::Duration::from_secs(15) {
+                                // A failed document must remain recoverable through the
+                                // tray rather than leaving an invisible pending panel.
+                                clear_pending_panel_startup(window.label());
+                                eprintln!("Dashlet recovery did not finish initializing within 15 seconds");
+                                let _ = window.show();
+                            }
+                            continue;
+                        }
                         if DESKTOP_PINNED.load(Ordering::Acquire) && ensure_desktop_attachment(&window).is_err() {
                             let hwnd_valid = window.hwnd().map(|hwnd| unsafe {
                                 windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(hwnd.0) != 0
@@ -1050,6 +1111,28 @@ pub fn run() {
 #[cfg(test)]
 mod milestone_three_tests {
     use super::*;
+
+    #[test]
+    fn recovery_opens_the_same_application_root_as_normal_startup() {
+        let tauri::WebviewUrl::App(path) = panel_app_url() else { panic!("Panel must use local assets"); };
+        // Tauri normalizes exactly this path to /. A query-suffixed path would
+        // navigate to /index.html and produce SvelteKit's 404 page.
+        assert_eq!(path, std::path::Path::new("index.html"));
+        assert_eq!(panel_app_url(), tauri::WebviewUrl::default());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stale_document_readiness_cannot_reveal_a_new_recovery_window() {
+        *PENDING_PANEL_STARTUP.get_or_init(|| Mutex::new(None)).lock().unwrap() =
+            Some(("recovered-new".into(), Instant::now()));
+        assert!(pending_panel_startup("recovered-new").is_some());
+        assert!(pending_panel_startup("main").is_none());
+        assert!(!clear_pending_panel_startup("recovered-old"));
+        assert!(pending_panel_startup("recovered-new").is_some());
+        assert!(clear_pending_panel_startup("recovered-new"));
+        assert!(pending_panel_startup("recovered-new").is_none());
+    }
 
     #[test]
     fn invalid_media_action_is_rejected_before_any_native_control() {

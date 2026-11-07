@@ -31,6 +31,7 @@
   let queuedDragPosition:[number,number]|null = null;
   let applyingDragPosition = false;
   let settingsReady = false;
+  let startupComplete = false;
   let panelResizeBusy = false;
   let panelFitPending = false;
   let panelScale = $state(1);
@@ -43,7 +44,23 @@
   $effect(()=>{void invoke('set_monitor_settings_open',{open:settingsOpen}).catch(e=>error=String(e));});
   function saveSettings(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>invoke('save_settings',{settings}).catch(e=>error=String(e)),250); }
   function schedulePanelFit(){if(!settingsReady||panelResizeBusy){panelFitPending=true;return;}clearTimeout(fitTimer);fitTimer=setTimeout(()=>void fitPanelToContent(),80);}
-  async function fitPanelToContent(){if(!panelElement)return;if(panelResizeBusy){panelFitPending=true;return;}panelResizeBusy=true;panelFitPending=false;try{panelScale=await invoke<number>('fit_panel_height',{height:panelElement.offsetHeight,minimal,scaleFactor:window.devicePixelRatio||1});if(settingsReady){if(settings.mode!=='popup'&&settings.position){await invoke('set_panel_position',{x:settings.position[0],y:settings.position[1]});}else{settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();}}}catch(e){error=String(e);}finally{panelResizeBusy=false;if(panelFitPending&&settingsReady){panelFitPending=false;schedulePanelFit();}}}
+  async function fitPanelToContent(){
+    if(!panelElement)return;
+    if(panelResizeBusy){panelFitPending=true;return;}
+    panelResizeBusy=true;panelFitPending=false;
+    try{
+      panelScale=await invoke<number>('fit_panel_height',{height:panelElement.offsetHeight,minimal,scaleFactor:window.devicePixelRatio||1});
+      if(settingsReady){
+        if(settings.mode!=='popup'&&settings.position){
+          await invoke('set_panel_position',{x:settings.position[0],y:settings.position[1]});
+        }else{
+          settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();
+        }
+        if(!startupComplete){await invoke('complete_panel_startup');startupComplete=true;}
+      }
+    }catch(e){error=String(e);}
+    finally{panelResizeBusy=false;if(panelFitPending&&settingsReady){panelFitPending=false;schedulePanelFit();}}
+  }
   async function setPanelSize(minimal:boolean){panelResizeBusy=true;clearTimeout(fitTimer);try{await invoke('set_panel_size',{minimal,scaleFactor:window.devicePixelRatio||1});}finally{panelResizeBusy=false;if(panelFitPending&&settingsReady){panelFitPending=false;schedulePanelFit();}}}
   function setSetting<K extends keyof Settings>(key:K,value:Settings[K]){settings[key]=value;saveSettings();}
   async function applyShortcut(){
@@ -165,11 +182,7 @@
     window.addEventListener('resize',schedulePanelFit);
     const resizeObserver = panelElement ? new ResizeObserver(schedulePanelFit) : null;
     if(panelElement&&resizeObserver)resizeObserver.observe(panelElement);
-    invoke<Settings>('load_settings').then(async saved=>{settings={...settings,...saved};shortcutDraft=settings.shortcut;if(saved.mode==='desktop'||saved.mode==='top'){await setPanelSize(false);await invoke('set_pin_mode',{mode:saved.mode});pinned=true;minimal=false;}if(saved.position){const restored=await invoke<[number,number]>('set_panel_position',{x:saved.position[0],y:saved.position[1]});const monitorAvailable=await invoke<boolean>('position_has_connected_monitor',{x:saved.position[0],y:saved.position[1]});settings.position=monitorAvailable?saved.position:restored;if(!monitorAvailable&&(restored[0]!==saved.position[0]||restored[1]!==saved.position[1]))saveSettings();}settingsReady=true;schedulePanelFit();}).catch(e=>error=String(e));
-    if (new URLSearchParams(window.location.search).get('desktop') === '1') {
-      pinned = true;
-      minimal = false;
-    }
+    invoke<Settings>('load_settings').then(async saved=>{settings={...settings,...saved};shortcutDraft=settings.shortcut;if(saved.mode==='desktop'||saved.mode==='top'){await setPanelSize(false);await invoke('set_pin_mode',{mode:saved.mode});pinned=true;minimal=false;}if(saved.position){const restored=await invoke<[number,number]>('set_panel_position',{x:saved.position[0],y:saved.position[1]});const monitorAvailable=await invoke<boolean>('position_has_connected_monitor',{x:saved.position[0],y:saved.position[1]});settings.position=monitorAvailable?saved.position:restored;if(!monitorAvailable&&(restored[0]!==saved.position[0]||restored[1]!==saved.position[1]))saveSettings();}settingsReady=true;schedulePanelFit();}).catch(e=>{error=String(e);settingsReady=true;schedulePanelFit();});
     refresh();
     const onKeydown = (event: KeyboardEvent) => {
       if (event.key === 'Tab' && emptyConfirmOpen) {
