@@ -10,6 +10,46 @@ $ErrorActionPreference = 'Stop'
 if ($DurationSeconds -lt 10 -or $IntervalSeconds -lt 1) { throw 'Use at least 10 seconds and a positive interval.' }
 [void](Get-Process -Id $RootProcessId)
 [void](New-Item -ItemType Directory -Force -Path $OutputDirectory)
+if (-not ('DashletMeasurement.Windows' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace DashletMeasurement {
+    public static class Windows {
+        delegate bool Visitor(IntPtr window, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Visitor visitor, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Visitor visitor, IntPtr data);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+        [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+        public static int VisiblePanels(int pid) {
+            var panels = new HashSet<IntPtr>();
+            Visitor visit = (window, data) => {
+                uint owner; GetWindowThreadProcessId(window, out owner);
+                if (owner == pid && IsWindowVisible(window)) {
+                    var title = new StringBuilder(128); GetWindowText(window, title, 128);
+                    if (title.ToString().Equals("dashlet", StringComparison.OrdinalIgnoreCase)) panels.Add(window);
+                }
+                return true;
+            };
+            EnumWindows((window, data) => {
+                visit(window, data);
+                var name = new StringBuilder(128); GetClassName(window, name, 128);
+                if (name.ToString() == "Progman" || name.ToString() == "WorkerW") EnumChildWindows(window, visit, data);
+                return true;
+            }, IntPtr.Zero);
+            return panels.Count;
+        }
+    }
+}
+'@
+}
+$rootProcess = Get-Process -Id $RootProcessId
+$startedUtc = [DateTime]::UtcNow.ToString('o')
+$executableHash = (Get-FileHash -LiteralPath $rootProcess.Path -Algorithm SHA256).Hash
 $samples = [Collections.Generic.List[object]]::new()
 $previousCpu = @{}
 $previousElapsed = 0.0
@@ -51,6 +91,7 @@ while ($clock.Elapsed.TotalSeconds -le $DurationSeconds) {
         PrivateMiB = [Math]::Round($private/1MB,2)
         Processes = $count
         Handles = $handles
+        VisiblePanels = [DashletMeasurement.Windows]::VisiblePanels($RootProcessId)
     })
     $previousCpu = $currentCpu
     $previousElapsed = $elapsed
@@ -63,6 +104,8 @@ $first = @($steady | Select-Object -First 5)
 $last = @($steady | Select-Object -Last 5)
 $summary = [pscustomobject]@{
     Label = $Label
+    StartedUtc = $startedUtc
+    ExecutableSha256 = $executableHash
     DurationSeconds = [Math]::Round($clock.Elapsed.TotalSeconds,1)
     LogicalProcessors = $logicalProcessors
     Samples = $samples.Count
@@ -72,6 +115,9 @@ $summary = [pscustomobject]@{
     PeakWorkingSetMiB = ($steady | Measure-Object WorkingSetMiB -Maximum).Maximum
     PrivateMiBChange = [Math]::Round((($last | Measure-Object PrivateMiB -Average).Average-($first | Measure-Object PrivateMiB -Average).Average),2)
     HandlesChange = [Math]::Round((($last | Measure-Object Handles -Average).Average-($first | Measure-Object Handles -Average).Average),1)
+    VisibleSamples = @($samples | Where-Object VisiblePanels -gt 0).Count
+    HiddenSamples = @($samples | Where-Object VisiblePanels -eq 0).Count
+    MaximumVisiblePanels = ($samples | Measure-Object VisiblePanels -Maximum).Maximum
 }
 $summary | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutputDirectory "$Label-summary.json") -Encoding UTF8
 $summary | ConvertTo-Json
