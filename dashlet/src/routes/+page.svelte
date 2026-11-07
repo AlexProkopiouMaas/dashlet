@@ -1,19 +1,62 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { onMount } from 'svelte';
 
   type Probe = { cpu_percent:number; memory_used:number; memory_total:number; drives:{name:string;total:number;available:number}[]; media:{available:boolean;title:string;artist:string;source:string;message:string}; audio:{volume:number;muted:boolean;available:boolean;message:string}; recycle_bin:{available:boolean;items:number;bytes:number;message:string} };
+  type Settings = {version:number;sections:string[];hidden:string[];drives:string[];all_drives:boolean;tint:string;opacity:number;mode:string;locked:boolean;position:[number,number]|null};
   let probe = $state<Probe | null>(null);
   let error = $state('');
   let probeError = $state('');
   let pinned = $state(false);
   let minimal = $state(true);
   let history = $state<number[]>(Array(48).fill(0));
+  let settings = $state<Settings>({version:2,sections:['cpu','memory','drives','controls'],hidden:[],drives:[],all_drives:true,tint:'#2491ef',opacity:95,mode:'popup',locked:false,position:null});
+  let settingsOpen = $state(false);
+  let emptyConfirmOpen = $state(false);
+  let emptyConfirmCount = $state(0);
+  let cancelEmptyButton = $state<HTMLButtonElement>();
+  let dragging = false;
+  let dragReleased = false;
+  let dragStart:{x:number;y:number;px:number;py:number;scale:number}|null = null;
+  let dragPointerId:number|null = null;
+  let pendingDragPoint:{x:number;y:number}|null = null;
+  let queuedDragPosition:[number,number]|null = null;
+  let applyingDragPosition = false;
+  let settingsReady = false;
+  let panelResizeBusy = false;
+  let panelFitPending = false;
+  let panelScale = $state(1);
+  let panelElement:HTMLElement|null = null;
+  let fitTimer:ReturnType<typeof setTimeout>;
+  const sectionLabels:Record<string,string>={cpu:'CPU',memory:'Memory',drives:'Drives',controls:'Media, volume and bin'};
+  let saveTimer: ReturnType<typeof setTimeout>;
+  $effect(()=>{document.documentElement.style.setProperty('--tint',settings.tint);document.documentElement.style.setProperty('--panel-alpha',String(settings.opacity/100));});
+  $effect(()=>{if(emptyConfirmOpen)requestAnimationFrame(()=>cancelEmptyButton?.focus());});
+  function saveSettings(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>invoke('save_settings',{settings}).catch(e=>error=String(e)),250); }
+  function schedulePanelFit(){if(!settingsReady||panelResizeBusy){panelFitPending=true;return;}clearTimeout(fitTimer);fitTimer=setTimeout(()=>void fitPanelToContent(),80);}
+  async function fitPanelToContent(){if(!panelElement)return;if(panelResizeBusy){panelFitPending=true;return;}panelResizeBusy=true;panelFitPending=false;try{panelScale=await invoke<number>('fit_panel_height',{height:panelElement.offsetHeight,minimal,scaleFactor:window.devicePixelRatio||1});if(settingsReady){if(settings.mode!=='popup'&&settings.position){await invoke('set_panel_position',{x:settings.position[0],y:settings.position[1]});}else{settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();}}}catch(e){error=String(e);}finally{panelResizeBusy=false;if(panelFitPending&&settingsReady){panelFitPending=false;schedulePanelFit();}}}
+  async function setPanelSize(minimal:boolean){panelResizeBusy=true;clearTimeout(fitTimer);try{await invoke('set_panel_size',{minimal,scaleFactor:window.devicePixelRatio||1});}finally{panelResizeBusy=false;if(panelFitPending&&settingsReady){panelFitPending=false;schedulePanelFit();}}}
+  function setSetting<K extends keyof Settings>(key:K,value:Settings[K]){settings[key]=value;saveSettings();}
+  function toggleSection(id:string){settings.hidden=settings.hidden.includes(id)?settings.hidden.filter(x=>x!==id):[...settings.hidden,id];saveSettings();}
+  function moveSection(id:string,delta:number){const i=settings.sections.indexOf(id),j=i+delta;if(j<0||j>=settings.sections.length)return;[settings.sections[i],settings.sections[j]]=[settings.sections[j],settings.sections[i]];settings.sections=[...settings.sections];saveSettings();}
+  async function beginDrag(e:PointerEvent){if(!pinned||settings.mode==='popup'||settings.locked||e.button!==0)return;const handle=e.currentTarget as HTMLElement,pointerId=e.pointerId;try{handle.setPointerCapture(pointerId);}catch(cause){error=String(cause);return;}dragPointerId=pointerId;dragging=true;dragReleased=false;const startX=e.screenX,startY=e.screenY,scale=window.devicePixelRatio||1;pendingDragPoint={x:startX,y:startY};try{const [px,py]=await invoke<[number,number]>('get_panel_position');if(dragPointerId!==pointerId||(!dragging&&!dragReleased))return;dragStart={x:startX,y:startY,px,py,scale};const latest=pendingDragPoint;pendingDragPoint=null;if(latest)queueDragPosition(latest.x,latest.y);if(dragReleased){dragging=false;dragPointerId=null;dragStart=null;settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();}}catch(cause){dragging=false;dragReleased=false;dragStart=null;dragPointerId=null;pendingDragPoint=null;error=String(cause);}}
+  async function applyQueuedDragPosition(){if(applyingDragPosition)return;applyingDragPosition=true;try{while(queuedDragPosition){const [x,y]=queuedDragPosition;queuedDragPosition=null;settings.position=await invoke<[number,number]>('set_panel_position',{x,y});}}catch(cause){queuedDragPosition=null;error=String(cause);}finally{applyingDragPosition=false;saveSettings();}}
+  function queueDragPosition(screenX:number,screenY:number){if(!dragStart)return;const x=dragStart.px+Math.round((screenX-dragStart.x)*dragStart.scale),y=dragStart.py+Math.round((screenY-dragStart.y)*dragStart.scale);queuedDragPosition=[x,y];void applyQueuedDragPosition();}
+  function moveDrag(e:PointerEvent){if(!dragging||dragPointerId!==e.pointerId)return;if(!dragStart){pendingDragPoint={x:e.screenX,y:e.screenY};return;}queueDragPosition(e.screenX,e.screenY);}
+  function endDrag(e:PointerEvent){if(dragPointerId!==e.pointerId)return;if(!dragStart){dragReleased=true;return;}dragging=false;dragReleased=false;dragPointerId=null;dragStart=null;pendingDragPoint=null;if(!applyingDragPosition&&!queuedDragPosition)saveSettings();}
+  function cancelDrag(e:PointerEvent){if(dragPointerId!==e.pointerId)return;dragging=false;dragReleased=false;dragPointerId=null;dragStart=null;pendingDragPoint=null;queuedDragPosition=null;}
+  function sectionVisible(id:string){return !settings.hidden.includes(id);}
+  function driveVisible(name:string){return settings.all_drives||settings.drives.includes(name);}
+  function setDriveVisible(name:string,visible:boolean){const all=probe?.drives.map(d=>d.name)??[];if(settings.all_drives){settings.all_drives=false;settings.drives=all;}settings.drives=visible?[...new Set([...settings.drives,name])]:settings.drives.filter(d=>d!==name);if(all.length>0&&all.every(d=>settings.drives.includes(d))){settings.all_drives=true;settings.drives=[];}saveSettings();}
+  // Turning off "all drives" starts with an empty custom selection so the user
+  // can pick the drives they actually want to see.
+  function setAllDrives(visible:boolean){settings.all_drives=visible;settings.drives=[];saveSettings();}
+  async function resetSettings(){settings={version:2,sections:['cpu','memory','drives','controls'],hidden:[],drives:[],all_drives:true,tint:'#2491ef',opacity:95,mode:'popup',locked:false,position:null};settingsOpen=false;minimal=true;pinned=false;await invoke('set_pin_mode',{mode:'popup'});await setPanelSize(true);await invoke('save_settings',{settings});}
   const gb = (n:number) => `${(n / 1073741824).toFixed(1)} GB`;
   const mediaLabel = (media: Probe['media']) => {
     const track = [media.title, media.artist].filter(value => value.trim()).join(' · ');
-    const source = media.source.trim();
-    return [track || 'Media session active', source].filter(Boolean).join(' · ');
+    return track || 'Media session active';
   };
   async function refresh() {
     try {
@@ -24,18 +67,19 @@
   }
   async function setMode(mode:string) {
     error = '';
-    try { await invoke('set_panel_size', { minimal: false }); await invoke('set_pin_mode', { mode }); pinned = true; minimal = false; }
+    try { await setPanelSize(false); const [x,y]=await invoke<[number,number]>('get_panel_position'); await invoke('set_pin_mode', { mode }); pinned = true; minimal = false; settings.mode=mode; settings.position=await invoke<[number,number]>('set_panel_position',{x,y}); saveSettings(); schedulePanelFit(); }
     catch (e) { error = String(e); }
   }
+  async function togglePanelMode(mode:'desktop'|'top'){if(settings.mode===mode){await unpin();return;}await setMode(mode);}
   async function unpin() {
     error = '';
-    try { await invoke('set_pin_mode', { mode: 'popup' }); await invoke('set_panel_size', { minimal: true }); pinned = false; minimal = true; }
+    try { await invoke('set_pin_mode', { mode: 'popup' }); await setPanelSize(true); pinned = false; minimal = true;settings.mode='popup';settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();schedulePanelFit(); }
     catch (e) { error = String(e); }
   }
   async function toggleMinimal() {
     const next = !minimal;
     error = '';
-    try { await invoke('set_panel_size', { minimal: next }); minimal = next; }
+    try { await setPanelSize(next); minimal = next;if(settings.mode==='popup'||!settings.position){settings.position=await invoke<[number,number]>('get_panel_position');saveSettings();}else{await invoke('set_panel_position',{x:settings.position[0],y:settings.position[1]});} }
     catch (e) { error = String(e); }
   }
   async function openBin() {
@@ -43,17 +87,20 @@
     try { await invoke('open_recycle_bin'); } catch (e) { error = String(e); }
   }
   async function emptyBin() {
-    const count = probe?.recycle_bin.items ?? 0;
+    emptyConfirmCount = probe?.recycle_bin.items ?? 0;
     error = '';
-    try {
-      await invoke('set_popup_dialog', { open: true });
-      let confirmed = false;
-      try { confirmed = confirm(`Permanently delete ${count} item(s) from the Recycle Bin? This cannot be undone.`); }
-      finally { await invoke('set_popup_dialog', { open: false }); }
-      if (!confirmed) return;
-      await invoke('empty_recycle_bin');
-      await refresh();
-    } catch (e) { error = String(e); }
+    try { await invoke('set_popup_dialog', { open: true }); emptyConfirmOpen = true; }
+    catch (e) { error = String(e); }
+  }
+  async function cancelEmptyBin() {
+    emptyConfirmOpen = false;
+    try { await invoke('set_popup_dialog', { open: false }); } catch (e) { error = String(e); }
+  }
+  async function confirmEmptyBin() {
+    emptyConfirmOpen = false;
+    try { await invoke('empty_recycle_bin'); await refresh(); }
+    catch (e) { error = String(e); }
+    finally { await invoke('set_popup_dialog', { open: false }).catch(e=>error=String(e)); }
   }
   async function changeVolume(event: Event) {
     const volume = Number((event.currentTarget as HTMLInputElement).value) / 100;
@@ -74,6 +121,22 @@
   }
   function dismissErrors() { error = ''; probeError = ''; }
   onMount(() => {
+    let disposed=false;
+    let unlistenRecovery:(()=>void)|undefined;
+    listen('recover-panel',()=>{settingsOpen=false;void unpin();}).then(unlisten=>{if(disposed)unlisten();else unlistenRecovery=unlisten;}).catch(e=>error=String(e));
+    panelElement = document.querySelector('main');
+    let resolutionQuery:MediaQueryList|undefined;
+    const onResolutionChanged=()=>{watchResolution();schedulePanelFit();};
+    function watchResolution(){
+      resolutionQuery?.removeEventListener('change',onResolutionChanged);
+      resolutionQuery=window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      resolutionQuery.addEventListener('change',onResolutionChanged);
+    }
+    watchResolution();
+    window.addEventListener('resize',schedulePanelFit);
+    const resizeObserver = panelElement ? new ResizeObserver(schedulePanelFit) : null;
+    if(panelElement&&resizeObserver)resizeObserver.observe(panelElement);
+    invoke<Settings>('load_settings').then(async saved=>{settings={...settings,...saved};if(saved.mode==='desktop'||saved.mode==='top'){await setPanelSize(false);await invoke('set_pin_mode',{mode:saved.mode});pinned=true;minimal=false;}if(saved.position){const restored=await invoke<[number,number]>('set_panel_position',{x:saved.position[0],y:saved.position[1]});const monitorAvailable=await invoke<boolean>('position_has_connected_monitor',{x:saved.position[0],y:saved.position[1]});settings.position=monitorAvailable?saved.position:restored;if(!monitorAvailable&&(restored[0]!==saved.position[0]||restored[1]!==saved.position[1]))saveSettings();}settingsReady=true;schedulePanelFit();}).catch(e=>error=String(e));
     if (new URLSearchParams(window.location.search).get('desktop') === '1') {
       pinned = true;
       minimal = false;
@@ -81,42 +144,54 @@
     refresh();
     const timer = setInterval(refresh, 1000);
     const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && emptyConfirmOpen) { event.preventDefault(); void cancelEmptyBin(); return; }
       if (event.key === 'Escape' && !pinned) {
         event.preventDefault();
         void invoke('hide_popup').catch(e => { error = String(e); });
       }
     };
     window.addEventListener('keydown', onKeydown);
-    return () => { clearInterval(timer); window.removeEventListener('keydown', onKeydown); };
+    return () => { disposed=true;unlistenRecovery?.();resolutionQuery?.removeEventListener('change',onResolutionChanged);window.removeEventListener('resize',schedulePanelFit);clearInterval(timer); clearTimeout(fitTimer); resizeObserver?.disconnect(); window.removeEventListener('keydown', onKeydown); };
   });
 </script>
 
 <svelte:head><title>Dashlet · System panel</title><meta name="viewport" content="width=device-width, initial-scale=1" /></svelte:head>
 
-<main class:minimal>
-  <header><div><span class="eyebrow">DASHLET · {pinned ? 'PANEL' : 'POPUP'}</span><h1>{minimal ? 'Quick status' : 'System panel'}</h1></div><div class="headright"><button class="mode" onclick={toggleMinimal}>{minimal ? 'Full' : 'Minimal'}</button><span class="live"><i></i> LIVE</span></div></header>
-  <section class="card cpu"><div class="row"><span>CPU</span><strong>{probe ? `${probe.cpu_percent.toFixed(1)}%` : '—'}</strong></div>
-    <svg viewBox="0 0 300 42" preserveAspectRatio="none" aria-label="CPU history"><polyline points={history.map((v,i)=>`${i*300/(history.length-1)},${40-Math.min(100,v)*.38}`).join(' ')} /></svg>
-  </section>
-  <section class="card"><div class="row"><span>MEMORY</span><strong>{probe ? `${gb(probe.memory_used)} / ${gb(probe.memory_total)}` : '—'}</strong></div><div class="bar"><i style={`width:${probe?.memory_total ? probe.memory_used/probe.memory_total*100 : 0}%`}></i></div></section>
-  <section class="card"><div class="row"><span>DRIVES</span><strong>{probe?.drives.length ?? '—'}</strong></div>
-    {#if probe && probe.drives.length === 0}<div class="empty-state">No drives detected</div>{/if}
-    {#each probe?.drives ?? [] as drive}<div class="drive"><div class="row"><span>{drive.name}</span><span>{gb(drive.available)} free / {gb(drive.total)}</span></div><div class="bar slim"><i style={`width:${drive.total ? (drive.total-drive.available)/drive.total*100 : 0}%`}></i></div></div>{/each}
-  </section>
-  <section class="card integrations"><div class="row"><span>CONTROLS</span></div>
-    <div class="integration"><span>Media session</span><span>{probe?.media.available ? mediaLabel(probe.media) : probe?.media.message ?? 'Checking…'}</span></div>
-    <div class="buttons"><button class="icon-button" aria-label="Play or pause" title="Play or pause" disabled={!probe?.media.available} onclick={() => media('toggle')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7L8 5zM4 5v14" /></svg></button><button class="icon-button" aria-label="Next track" title="Next track" disabled={!probe?.media.available} onclick={() => media('next')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l11 7-11 7V5zM19 5v14" /></svg></button></div>
-    <div class="integration"><span>Master audio</span><span>{probe?.audio.available ? `${Math.round(probe.audio.volume * 100)}%${probe.audio.muted ? ' · muted' : ''} · ${probe.audio.message}` : probe?.audio.message ?? 'Checking…'}</span></div>
-    <div class="audio-controls"><input aria-label="Master volume" type="range" min="0" max="100" value={Math.round((probe?.audio.volume ?? 0) * 100)} disabled={!probe?.audio.available} oninput={changeVolume} /><button class="icon-button" aria-label={probe?.audio.muted ? 'Unmute' : 'Mute'} title={probe?.audio.muted ? 'Unmute' : 'Mute'} onclick={toggleMute} disabled={!probe?.audio.available}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" />{#if probe?.audio.muted}<path d="m16 9 5 6m0-6-5 6" />{:else}<path d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12" />{/if}</svg></button></div>
-    <div class="integration"><span>Recycle bin</span><span>{probe?.recycle_bin.message ?? 'Checking…'}</span></div>
-    <div class="buttons"><button class="icon-button" aria-label="Open recycle bin" title="Open recycle bin" onclick={openBin}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /><path d="m14 3 3-2m-3 0 3 2" /></svg></button><button class="icon-button" aria-label="Empty recycle bin" title="Empty recycle bin" onclick={emptyBin} disabled={!probe?.recycle_bin.available || !probe.recycle_bin.items}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /></svg></button></div>
-  </section>
-  <section class="card pin"><div class="pin-info"><div class="row"><span>PANEL WINDOW</span><strong>{pinned ? 'Pinned' : 'Popup'}</strong></div><p>Choose where the panel stays visible.</p></div><div class="buttons"><button class="icon-button" aria-label="Pin to desktop" title="Pin to desktop" onclick={() => setMode('desktop')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4" /></svg></button><button class="icon-button" aria-label="Always on top" title="Always on top" onclick={() => setMode('top')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3 8 8-3 1 3 5-2 1-3-5-2 2-1-12zM5 21l5-5" /></svg></button>{#if pinned}<button class="icon-button" aria-label="Unpin to popup" title="Unpin to popup" onclick={unpin}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4M8 10l3 3 5-6" /></svg></button>{/if}</div></section>
+<main class:minimal style={`--panel-fit:${panelScale}`}>
+  <header><div role="presentation" class="drag-handle" class:draggable={pinned&&settings.mode!=='popup'&&!settings.locked} onpointerdown={beginDrag} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={cancelDrag}><span class="eyebrow">DASHLET · {pinned ? 'PANEL' : 'POPUP'}</span><h1>{minimal ? 'Quick status' : 'System panel'}</h1></div><div class="headright"><button class="icon-button settings-toggle" aria-label="Settings" title="Settings" onclick={()=>settingsOpen=!settingsOpen}>⚙</button><button class="icon-button head-mode" class:active={settings.mode==='desktop'} aria-label={settings.mode==='desktop'?'Unpin from desktop':'Pin to desktop'} title="Desktop widget" aria-pressed={settings.mode==='desktop'} onclick={()=>togglePanelMode('desktop')}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1"/><path d="M8 21h8m-4-4v4"/></svg></button><button class="icon-button head-mode" class:active={settings.mode==='top'} aria-label={settings.mode==='top'?'Return to popup':'Always on top'} title="Always on top" aria-pressed={settings.mode==='top'} onclick={()=>togglePanelMode('top')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3 8 8-3 1 3 5-2 1-3-5-2 2-1-12zM5 21l5-5"/></svg></button><button class="mode" onclick={toggleMinimal}>{minimal ? 'Full' : 'Minimal'}</button></div></header>
+  {#if settingsOpen}<section class="card settings"><div class="row"><strong>SETTINGS</strong><button class="mode" onclick={()=>settingsOpen=false}>Done</button></div>
+    <div class="setting-title">Sections · reorder with arrows</div>{#each settings.sections as id,i}<div class="setting-row"><label><input type="checkbox" checked={sectionVisible(id)} onchange={()=>toggleSection(id)} />{sectionLabels[id]}</label><div><button class="small" aria-label="Move up" onclick={()=>moveSection(id,-1)}>↑</button><button class="small" aria-label="Move down" onclick={()=>moveSection(id,1)}>↓</button></div></div>{/each}
+    <div class="setting-title">Drives</div><label class="setting-row all-drives"><span>Show all detected drives{probe ? ` · ${probe.drives.length}` : ''}</span><input type="checkbox" checked={settings.all_drives} onchange={e=>setAllDrives((e.currentTarget as HTMLInputElement).checked)} /></label>{#each probe?.drives??[] as d}<label class="setting-row drive-setting"><span>{d.name}</span><input type="checkbox" checked={driveVisible(d.name)} disabled={settings.all_drives} onchange={e=>setDriveVisible(d.name,(e.currentTarget as HTMLInputElement).checked)} /></label>{/each}{#if probe&&probe.drives.length===0}<div class="setting-row">Waiting for detected drives…</div>{/if}
+    <div class="setting-title">Appearance</div><label class="setting-row">Tint <input type="color" value={settings.tint} oninput={e=>setSetting('tint',(e.currentTarget as HTMLInputElement).value)} /></label><label class="setting-row">Background opacity <input type="range" min="35" max="100" value={settings.opacity} oninput={e=>setSetting('opacity',Number((e.currentTarget as HTMLInputElement).value))} /></label>
+    <div class="setting-title">Panel</div><label class="setting-row">Lock position <input type="checkbox" checked={settings.locked} onchange={e=>setSetting('locked',(e.currentTarget as HTMLInputElement).checked)} /></label><button class="reset" onclick={resetSettings}>Reset to defaults</button>
+  </section>{:else}
+  {#each settings.sections as id}
+  {#if id==='cpu'&&sectionVisible(id)}<section class="card cpu"><div class="row"><span>CPU</span><strong>{probe ? `${probe.cpu_percent.toFixed(1)}%` : '—'}</strong></div><svg viewBox="0 0 300 42" preserveAspectRatio="none" aria-label="CPU history"><polyline points={history.map((v,i)=>`${i*300/(history.length-1)},${40-Math.min(100,v)*.38}`).join(' ')} /></svg></section>{/if}
+  {#if id==='memory'&&sectionVisible(id)}<section class="card"><div class="row"><span>MEMORY</span><strong>{probe ? `${gb(probe.memory_used)} / ${gb(probe.memory_total)}` : '—'}</strong></div><div class="bar"><i style={`width:${probe?.memory_total ? probe.memory_used/probe.memory_total*100 : 0}%`}></i></div></section>{/if}
+  {#if id==='drives'&&sectionVisible(id)}
+  <section class="card drives-card">
+    {#if probe && probe.drives.length === 0}<div class="empty-state">No drives detected</div>{:else if probe && !probe.drives.some(d=>driveVisible(d.name))}<div class="empty-state">No drives selected</div>{/if}
+    {#each probe?.drives ?? [] as drive}{#if driveVisible(drive.name)}<div class="drive"><div class="row"><span>{drive.name}</span></div><div class="bar slim"><i style={`width:${drive.total ? (drive.total-drive.available)/drive.total*100 : 0}%`}></i></div></div>{/if}{/each}
+  </section>{/if}
+  {#if id==='controls'&&sectionVisible(id)}<section class="card integrations">
+    <div class="integration media-line"><span class="media-title">{probe?.media.available ? mediaLabel(probe.media) : probe?.media.message ?? 'Checking media…'}</span></div>
+    <div class="integration audio-line"><div class="inline-controls"><button class="icon-button" aria-label="Play or pause" title="Play or pause" disabled={!probe?.media.available} onclick={() => media('toggle')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7L8 5zM4 5v14" /></svg></button><button class="icon-button" aria-label="Next track" title="Next track" disabled={!probe?.media.available} onclick={() => media('next')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l11 7-11 7V5zM19 5v14" /></svg></button><input aria-label="Master volume" type="range" min="0" max="100" value={Math.round((probe?.audio.volume ?? 0) * 100)} disabled={!probe?.audio.available} oninput={changeVolume} /><button class="icon-button" aria-label={probe?.audio.muted ? 'Unmute' : 'Mute'} title={probe?.audio.muted ? 'Unmute' : 'Mute'} onclick={toggleMute} disabled={!probe?.audio.available}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" />{#if probe?.audio.muted}<path d="m16 9 5 6m0-6-5 6" />{:else}<path d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12" />{/if}</svg></button></div></div>
+    <div class="integration bin-line"><span>Recycle bin · {probe?.recycle_bin.message ?? 'Checking…'}</span><div class="inline-controls"><button class="icon-button" aria-label="Open recycle bin" title="Open recycle bin" onclick={openBin}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /><path d="m14 3 3-2m-3 0 3 2" /></svg></button><button class="icon-button" aria-label="Empty recycle bin" title="Empty recycle bin" onclick={emptyBin} disabled={!probe?.recycle_bin.available || !probe.recycle_bin.items}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /></svg></button></div></div>
+  </section>{/if}
+  {/each}
+  {/if}
   {#if error || probeError}<p class="error" role="alert"><span>{error || `Status update failed: ${probeError}`}</span><button class="dismiss-error" aria-label="Dismiss error" onclick={dismissErrors}>×</button></p>{/if}
+  {#if emptyConfirmOpen}<div class="confirm-backdrop" role="presentation" onclick={e=>{if(e.target===e.currentTarget)void cancelEmptyBin();}}><div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="empty-title" aria-describedby="empty-description"><h2 id="empty-title">Empty Recycle Bin?</h2><p id="empty-description">Permanently delete {emptyConfirmCount} item(s)? This cannot be undone.</p><div class="confirm-actions"><button class="dialog-cancel" bind:this={cancelEmptyButton} onclick={cancelEmptyBin}>Cancel</button><button class="dialog-confirm" onclick={confirmEmptyBin}>Empty bin</button></div></div></div>{/if}
   <footer>Updates every second</footer>
 </main>
 
 <style>
-  :global(*){box-sizing:border-box} :global(html),:global(body){background:transparent!important} :global(body){margin:0;color:#eef1f5;font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif} main{width:min(100%,440px);margin:auto;padding:22px 20px 16px;background:linear-gradient(145deg,rgba(27,30,36,.95),rgba(20,22,27,.95));min-height:100vh;border:1px solid #ffffff12;border-radius:18px;box-shadow:none}main.minimal{width:350px;min-height:0;padding:8px}main.minimal header{justify-content:flex-end;margin:0 0 2px}main.minimal .eyebrow,main.minimal h1,main.minimal .live{display:none}main.minimal footer{display:none}main.minimal .card{padding:7px 9px;margin:4px 0;border-radius:9px}main.minimal .integrations>.row{display:none}main.minimal .row{font-size:11px}main.minimal svg{height:24px;margin-top:3px}main.minimal .bar{height:5px;margin-top:5px}main.minimal .drive{margin-top:6px}main.minimal .drive .row{font-size:10px}main.minimal .slim{height:3px;margin-top:3px}main.minimal .integration{margin-top:5px;font-size:10px;gap:6px}main.minimal .integration span:last-child{max-width:68%}main.minimal .buttons,main.minimal .audio-controls{gap:5px;margin-top:6px}main.minimal button{padding:5px 5px;font-size:11px}.headright{display:flex;align-items:center;gap:9px}.mode{flex:0 0 auto;padding:5px 9px;font-size:11px}header,.row{display:flex;justify-content:space-between;align-items:center}header{margin:0 0 18px}.eyebrow,footer{font-size:10px;letter-spacing:.12em;color:#9099a8}h1{font-size:21px;margin:2px 0 0;font-weight:600}.live{font-size:10px;letter-spacing:.12em;color:#91d7b6}.live i{display:inline-block;width:7px;height:7px;background:#52d49b;border-radius:50%;margin-right:6px;box-shadow:0 0 9px #52d49b} .card{padding:13px 14px;background:#ffffff08;border:1px solid #ffffff0b;border-radius:12px;margin:9px 0}.row{gap:12px;color:#aab2bf;font-size:12px}.row strong{color:#eef1f5;font-weight:500;font-variant-numeric:tabular-nums}svg{width:100%;height:40px;margin-top:7px;overflow:visible}polyline{fill:none;stroke:#45a8ff;stroke-width:2.4;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}.bar{height:7px;background:#343943;border-radius:8px;margin-top:11px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#2491ef,#50c1ff);border-radius:8px;transition:width .3s}.drive{margin-top:13px}.drive .row{font-size:11px}.slim{height:4px;margin-top:6px}.slim i{background:#40a9f5}.empty-state{margin-top:8px;color:#9099a8;font-size:11px}.integration{display:flex;justify-content:space-between;gap:12px;margin-top:12px;color:#aab2bf;font-size:11px}.integration span:last-child{color:#dbe2ec;text-align:right;max-width:60%}.pin p{color:#858e9b;font-size:11px;margin:5px 0 0}.buttons,.audio-controls{display:flex;gap:7px;margin-top:12px}button{flex:1;border:1px solid #ffffff18;background:#ffffff0c;color:#e8edf5;border-radius:8px;padding:8px 7px;font:inherit;cursor:pointer}button:hover{border-color:#40a9f5;color:#78c4ff}button:disabled{opacity:.42;cursor:default}button:disabled:hover{border-color:#ffffff18;color:#e8edf5}.error{display:flex;align-items:center;gap:8px;color:#ff9c9c;font-size:11px;margin:6px 10px}.dismiss-error{flex:0 0 auto;padding:2px 7px;color:inherit;border:0;background:transparent;font-size:16px}.dismiss-error:hover{color:#fff;border:0}footer{text-align:center;margin-top:15px;letter-spacing:.02em}
-  main.minimal .pin-info{display:none}main.minimal .pin{padding:4px 8px}main.minimal .pin .buttons{margin:0}main.minimal .icon-button{min-height:28px}main.minimal .icon-button svg{width:16px;height:16px;margin:0}.icon-button{display:inline-flex;align-items:center;justify-content:center;min-height:34px}.icon-button svg{width:18px;height:18px;margin:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  :global(*){box-sizing:border-box} :global(html){background:transparent!important} :global(body){position:relative;isolation:isolate;margin:0;color:#eef1f5;font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;background:transparent!important}  main{position:relative;z-index:1;width:520px;transform:scale(var(--panel-fit,1));transform-origin:top left;margin:0;padding:22px 20px 16px;background:linear-gradient(145deg,rgba(27,30,36,var(--panel-alpha)),rgba(20,22,27,var(--panel-alpha)));min-height:100vh;border:1px solid #ffffff12;border-radius:18px;box-shadow:none;overflow:hidden}main.minimal{width:370px;min-height:0;padding:8px}main.minimal header{justify-content:flex-end;margin:0 0 2px}main.minimal .eyebrow,main.minimal h1,main.minimal footer{display:none}main.minimal .card{padding:7px 9px;margin:4px 0;border-radius:9px}main.minimal .row{font-size:11px}main.minimal svg{height:24px;margin-top:3px}main.minimal .bar{height:5px;margin-top:5px}main.minimal .drive{margin-top:6px}main.minimal .drive .row{font-size:10px}main.minimal .slim{height:3px;margin-top:3px}main.minimal .integration{margin-top:5px;font-size:10px;gap:6px}main.minimal .integration span:last-child{max-width:68%}main.minimal button{padding:5px 5px;font-size:11px}.headright{display:flex;align-items:center;gap:9px}.mode{flex:0 0 auto;padding:5px 9px;font-size:11px}header,.row{display:flex;justify-content:space-between;align-items:center}header{margin:0 0 18px}.drag-handle{flex:1;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}.drag-handle:active{cursor:grabbing}.eyebrow,footer{font-size:10px;letter-spacing:.12em;color:#9099a8}h1{font-size:21px;margin:2px 0 0;font-weight:600} .card{padding:13px 14px;background:#ffffff08;border:1px solid #ffffff0b;border-radius:12px;margin:9px 0}.row{gap:12px;color:#aab2bf;font-size:12px}.row strong{color:#eef1f5;font-weight:500;font-variant-numeric:tabular-nums}svg{width:100%;height:40px;margin-top:7px;overflow:visible}polyline{fill:none;stroke:var(--tint);stroke-width:2.4;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}.bar{height:7px;background:#343943;border-radius:8px;margin-top:11px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--tint),color-mix(in srgb,var(--tint),white 30%));border-radius:8px;transition:width .3s}.drive{margin-top:13px}.drive .row{font-size:11px}.slim{height:4px;margin-top:6px}.slim i{background:var(--tint)}.empty-state{margin-top:8px;color:#9099a8;font-size:11px}.integration{display:flex;justify-content:space-between;gap:12px;margin-top:12px;color:#aab2bf;font-size:11px}.integration span:last-child{color:#dbe2ec;text-align:right;max-width:60%}button{flex:1;border:1px solid #ffffff18;background:#ffffff0c;color:#e8edf5;border-radius:8px;padding:8px 7px;font:inherit;cursor:pointer}button:hover{border-color:var(--tint);color:color-mix(in srgb,var(--tint),white 25%)}button:disabled{opacity:.42;cursor:default}button:disabled:hover{border-color:#ffffff18;color:#e8edf5}.settings{max-height:65vh;overflow:auto}.setting-title{font-size:10px;letter-spacing:.1em;color:#9da8b7;margin:12px 0 4px}.setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0;color:#dbe2ec;font-size:11px}.setting-row label{display:flex;align-items:center;gap:7px}.small{padding:2px 8px;flex:none}.reset{margin-top:10px}.error{display:flex;align-items:center;gap:8px;color:#ff9c9c;font-size:11px;margin:6px 10px}.dismiss-error{flex:0 0 auto;padding:2px 7px;color:inherit;border:0;background:transparent;font-size:16px}.dismiss-error:hover{color:#fff;border:0}footer{text-align:center;margin-top:15px;letter-spacing:.02em}
+  main.minimal .icon-button{min-height:28px}main.minimal .icon-button svg{width:16px;height:16px;margin:0}.icon-button{display:inline-flex;align-items:center;justify-content:center;min-height:34px}.icon-button svg{width:18px;height:18px;margin:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  :global(html),:global(body){overflow:hidden}main.minimal{padding:6px 8px}main.minimal header{margin-bottom:0}main.minimal .card{padding:6px 8px;margin:3px 0}main.minimal .cpu svg{height:19px;margin-top:2px}main.minimal .bar{margin-top:4px}main.minimal .drive{margin-top:4px}main.minimal .slim{margin-top:2px}main.minimal .integrations{padding:5px 7px}main.minimal .integration{margin-top:3px;gap:6px}main.minimal .media-line .media-title{flex:1;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#dbe2ec}main.minimal .inline-controls{display:flex;align-items:center;gap:4px;flex:0 0 auto;margin:0}main.minimal .inline-controls button{flex:none;width:31px;padding:3px}main.minimal .inline-controls input[type=range]{width:116px;min-width:60px;margin:0}main.minimal .bin-line>span{flex:1;min-width:0;max-width:none;color:#aab2bf;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main:not(.minimal){min-height:0;padding:10px 14px}main:not(.minimal) header{margin-bottom:6px}main:not(.minimal) .card{padding:7px 9px;margin:5px 0}main:not(.minimal) .cpu svg{height:25px;margin-top:2px}main:not(.minimal) .bar{margin-top:5px}main:not(.minimal) .drive{margin-top:5px}main:not(.minimal) .slim{margin-top:3px}main:not(.minimal) .integration{margin-top:5px}.settings{max-height:none;overflow:visible}.headright{gap:4px}.headright .settings-toggle,.headright .head-mode{flex:0 0 32px;width:32px;height:30px;min-height:30px;padding:4px}.headright .mode{height:30px;min-height:30px;display:inline-flex;align-items:center;justify-content:center;padding:4px 8px}.headright .icon-button svg{width:16px;height:16px}.head-mode.active{border-color:var(--tint);color:var(--tint);background:color-mix(in srgb,var(--tint),transparent 88%)}.audio-line{display:flex;align-items:center;min-width:0}.audio-line .inline-controls{display:flex;align-items:center;gap:4px;min-width:0;width:100%;flex:1 1 auto;flex-wrap:nowrap}.audio-line .inline-controls input[type=range]{flex:1 1 auto;width:auto;min-width:38px;margin:0}.audio-line .inline-controls button{flex:0 0 31px;width:31px;min-height:30px;padding:3px}main.minimal .audio-line .inline-controls{flex:1 1 auto;width:100%}.media-line .media-title{flex:1;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#dbe2ec}.setting-row.drive-setting{padding-left:10px}.confirm-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:12px;background:rgba(0,0,0,.64);isolation:isolate}.confirm-dialog{position:relative;margin:0;width:min(100%,320px);max-height:calc(100% - 24px);overflow:auto;padding:16px;background:#282c34;border:1px solid #ffffff24;border-radius:12px;box-shadow:0 12px 40px #0009;color:#eef1f5}.confirm-dialog h2{margin:0 0 8px;color:#f1f4f8;font-size:15px;font-weight:600}.confirm-dialog p{margin:0;color:#c5ccd6;font-size:12px;line-height:1.5}.confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.confirm-actions button{flex:0 0 auto;min-width:80px;padding:7px 10px}.confirm-actions .dialog-confirm{background:#852f37;border-color:#c0545c}.confirm-actions .dialog-confirm:hover{border-color:#ff7781;color:#fff}
+  .drag-handle{cursor:default}.drag-handle.draggable{cursor:grab}.drag-handle.draggable:active{cursor:grabbing}
+  main.minimal .drag-handle{min-height:30px;align-self:stretch}
+  input[type="range"],input[type="checkbox"]{accent-color:var(--tint)}
+  input[type="color"]{color-scheme:dark;border:1px solid color-mix(in srgb,var(--tint),white 24%);border-radius:5px;background:#ffffff10;padding:2px}
 </style>

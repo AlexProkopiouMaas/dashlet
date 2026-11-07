@@ -13,9 +13,14 @@
     "windows": [
       {
         "title": "dashlet",
+        "visible": false,
         "width": 370,
-        "height": 610,
+        "height": 540,
         "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
         "transparent": true,
         "shadow": false
       }

@@ -1,15 +1,181 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, WebviewWindow,
+    Emitter, Manager, WebviewWindow,
 };
 use std::sync::{Mutex, OnceLock};
+#[cfg(windows)]
+use std::time::Instant;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
+#[cfg(windows)]
+static LAST_TRAY_RECT: OnceLock<Mutex<Option<tauri::Rect>>> = OnceLock::new();
+#[cfg(windows)]
+static LAST_TRAY_TOGGLE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct UserSettings {
+    version: u32,
+    sections: Vec<String>,
+    hidden: Vec<String>,
+    drives: Vec<String>,
+    all_drives: bool,
+    tint: String,
+    opacity: u8,
+    mode: String,
+    locked: bool,
+    position: Option<(i32, i32)>,
+}
+impl Default for UserSettings {
+    fn default() -> Self { Self { version: 2, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None } }
+}
+fn settings_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("settings.json"))
+}
+fn normalize_settings(mut settings: UserSettings) -> UserSettings {
+    if settings.version == 1 {
+        settings.all_drives = settings.drives.is_empty();
+        settings.version = 2;
+    } else if settings.version != 2 { settings = UserSettings::default(); }
+    let valid_sections = UserSettings::default().sections;
+    settings.sections.retain(|s| valid_sections.contains(s));
+    for section in valid_sections { if !settings.sections.contains(&section) { settings.sections.push(section); } }
+    settings.hidden.retain(|section| settings.sections.contains(section));
+    if !settings.tint.starts_with('#') || settings.tint.len()!=7 || !settings.tint[1..].bytes().all(|b|b.is_ascii_hexdigit()) { settings.tint="#2491ef".into(); }
+    settings.opacity=settings.opacity.clamp(35,100);
+    if !["popup","desktop","top"].contains(&settings.mode.as_str()) { settings.mode="popup".into(); }
+    settings
+}
+fn persist_settings(path: &std::path::Path, settings: &UserSettings) -> Result<(), String> {
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(temp, path).map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn load_settings(app: tauri::AppHandle) -> Result<UserSettings, String> {
+    let path = settings_path(&app)?;
+    let settings = match std::fs::read(&path) { Ok(bytes) => serde_json::from_slice::<UserSettings>(&bytes).unwrap_or_default(), Err(e) if e.kind() == std::io::ErrorKind::NotFound => UserSettings::default(), Err(e) => return Err(e.to_string()) };
+    Ok(normalize_settings(settings))
+}
+#[tauri::command]
+fn save_settings(app: tauri::AppHandle, mut settings: UserSettings) -> Result<(), String> {
+    settings.version = 2;
+    if !settings.tint.starts_with('#') || settings.tint.len() != 7 || !settings.tint[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err("Tint must be a six-digit hex color".into()); }
+    settings.opacity = settings.opacity.clamp(35, 100);
+    let path = settings_path(&app)?;
+    persist_settings(&path, &settings)
+}
+fn clamp_window_position(x:i32,y:i32, monitor:tauri::PhysicalPosition<i32>, monitor_size:tauri::PhysicalSize<u32>, panel_size:tauri::PhysicalSize<u32>) -> (i32,i32) {
+    let left=monitor.x; let top=monitor.y;
+    let max_x=(left+monitor_size.width as i32-panel_size.width.min(monitor_size.width) as i32).max(left);
+    let max_y=(top+monitor_size.height as i32-panel_size.height.min(monitor_size.height) as i32).max(top);
+    (x.clamp(left,max_x),y.clamp(top,max_y))
+}
+fn point_in_monitor_bounds(x:i32,y:i32,position:tauri::PhysicalPosition<i32>,size:tauri::PhysicalSize<u32>) -> bool {
+    x >= position.x
+        && y >= position.y
+        && x < position.x.saturating_add(size.width as i32)
+        && y < position.y.saturating_add(size.height as i32)
+}
+fn logical_size_inside_work_area(
+    current_size: tauri::PhysicalSize<u32>,
+    work_area_size: tauri::PhysicalSize<u32>,
+    scale_factor: f64,
+) -> (f64, f64) {
+    let scale = if scale_factor.is_finite() && scale_factor > 0.0 { scale_factor } else { 1.0 };
+    (
+        current_size.width.min(work_area_size.width) as f64 / scale,
+        current_size.height.min(work_area_size.height) as f64 / scale,
+    )
+}
+fn monitor_for_position(window: &WebviewWindow, x: i32, y: i32) -> Result<tauri::Monitor, String> {
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    monitors.iter().min_by_key(|monitor| distance_to_monitor_bounds(x, y, *monitor.position(), *monitor.size())).cloned()
+        .ok_or_else(|| "No available monitor".to_string())
+}
+
+fn distance_to_monitor_bounds(x:i32,y:i32,position:tauri::PhysicalPosition<i32>,size:tauri::PhysicalSize<u32>) -> u128 {
+    let left=position.x as i64;
+    let top=position.y as i64;
+    let right=left+size.width.saturating_sub(1) as i64;
+    let bottom=top+size.height.saturating_sub(1) as i64;
+    let dx=(x as i64-(x as i64).clamp(left,right)) as i128;
+    let dy=(y as i64-(y as i64).clamp(top,bottom)) as i128;
+    (dx*dx+dy*dy) as u128
+}
+fn set_panel_position_inner(window: &WebviewWindow, x: i32, y: i32) -> Result<(i32, i32), String> {
+    let target = monitor_for_position(window, x, y)?;
+    let size = window.outer_size().map_err(|e| e.to_string())?;
+    let work_area=target.work_area();
+    let (x,y)=clamp_window_position(x,y,work_area.position,work_area.size,size);
+    let current = window.outer_position().map_err(|e| e.to_string())?;
+    if current.x != x || current.y != y {
+        #[cfg(windows)] set_window_screen_position(window, x, y)?;
+        #[cfg(not(windows))] window.set_position(tauri::PhysicalPosition::new(x,y)).map_err(|e| e.to_string())?;
+    }
+    Ok((x,y))
+}
+
+#[tauri::command]
+async fn set_panel_position(window: WebviewWindow, x: i32, y: i32) -> Result<(i32, i32), String> {
+    set_panel_position_inner(&window, x, y)
+}
+
+#[cfg(windows)]
+fn keep_pinned_panel_in_work_area(window: &WebviewWindow) -> Result<(i32, i32), String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let monitor = monitor_for_position(window, position.x, position.y)?;
+    let work_area = monitor.work_area();
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let current_size = window.outer_size().map_err(|e| e.to_string())?;
+    if current_size.width > work_area.size.width || current_size.height > work_area.size.height {
+        let (width,height) = logical_size_inside_work_area(current_size, work_area.size, scale);
+        window.set_size(tauri::LogicalSize::new(width.max(1.0),height.max(1.0))).map_err(|e| e.to_string())?;
+    }
+    set_panel_position_inner(window, position.x, position.y)
+}
+
+#[cfg(windows)]
+fn set_window_screen_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        Graphics::Gdi::ScreenToClient,
+        UI::WindowsAndMessaging::{GetParent, SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW},
+    };
+
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    let parent = unsafe { GetParent(hwnd.0) };
+    if !parent.is_null() && parent == desktop_worker()? {
+        let mut point = POINT { x, y };
+        if unsafe { ScreenToClient(parent, &mut point) } == 0 {
+            return Err("Could not convert the panel position to desktop coordinates".into());
+        }
+        if unsafe { SetWindowPos(hwnd.0, std::ptr::null_mut(), point.x, point.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW) } == 0 {
+            return Err("Windows could not move Dashlet on the desktop".into());
+        }
+        Ok(())
+    } else {
+        window.set_position(tauri::PhysicalPosition::new(x,y)).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+async fn get_panel_position(window: WebviewWindow) -> Result<(i32, i32), String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    Ok((position.x, position.y))
+}
+#[tauri::command]
+async fn position_has_connected_monitor(window: WebviewWindow, x: i32, y: i32) -> Result<bool, String> {
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    Ok(monitors.iter().any(|monitor| point_in_monitor_bounds(x, y, *monitor.position(), *monitor.size())))
+}
 #[cfg(windows)]
 static DESKTOP_PINNED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
@@ -20,6 +186,11 @@ static SUPPRESS_POPUP_DISMISS: AtomicBool = AtomicBool::new(false);
 static PANEL_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static RECOVERED_WINDOW_ID: AtomicUsize = AtomicUsize::new(1);
+
+#[cfg(windows)]
+fn popup_should_dismiss(pinned: bool, dialog_open: bool, suppression_active: bool) -> bool {
+    !pinned && !dialog_open && !suppression_active
+}
 
 #[derive(Serialize)]
 struct Drive { name: String, total: u64, available: u64 }
@@ -224,21 +395,39 @@ fn hide_popup(window: WebviewWindow) {
 async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String> {
     match mode.as_str() {
         "desktop" => {
-            window.set_always_on_top(false).map_err(|e| e.to_string())?;
             #[cfg(windows)] {
-                attach_to_desktop(&window)?;
-                DESKTOP_PINNED.store(true, Ordering::Release);
+                // Mark it pinned before any operation that can change focus; a
+                // queued Focused(false) event must not hide the new desktop panel.
                 PANEL_PINNED.store(true, Ordering::Release);
+                DESKTOP_PINNED.store(true, Ordering::Release);
             }
-            Ok(())
+            if let Err(error) = window.set_always_on_top(false) {
+                #[cfg(windows)] {
+                    PANEL_PINNED.store(false, Ordering::Release);
+                    DESKTOP_PINNED.store(false, Ordering::Release);
+                }
+                return Err(error.to_string());
+            }
+            #[cfg(windows)] {
+                if let Err(error) = attach_to_desktop(&window) {
+                    PANEL_PINNED.store(false, Ordering::Release);
+                    DESKTOP_PINNED.store(false, Ordering::Release);
+                    return Err(error);
+                }
+            }
+            window.show().map_err(|e| e.to_string())
         },
         "top" => {
             #[cfg(windows)] {
                 DESKTOP_PINNED.store(false, Ordering::Release);
-                detach_from_desktop(&window)?;
                 PANEL_PINNED.store(true, Ordering::Release);
+                if let Err(error) = detach_from_desktop(&window) {
+                    DESKTOP_PINNED.store(true, Ordering::Release);
+                    return Err(error);
+                }
             }
-            window.set_always_on_top(true).map_err(|e| e.to_string())
+            window.set_always_on_top(true).map_err(|e| e.to_string())?;
+            window.show().map_err(|e| e.to_string())
         },
         "popup" => {
             #[cfg(windows)] {
@@ -246,62 +435,138 @@ async fn set_pin_mode(window: WebviewWindow, mode: String) -> Result<(), String>
                 detach_from_desktop(&window)?;
                 PANEL_PINNED.store(false, Ordering::Release);
             }
-            window.set_always_on_top(false).map_err(|e| e.to_string())
+            window.set_always_on_top(false).map_err(|e| e.to_string())?;
+            window.show().map_err(|e| e.to_string())?;
+            window.set_focus().map_err(|e| e.to_string())
         },
         _ => return Err("Unknown pin mode".into()),
     }.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-async fn set_panel_size(window: WebviewWindow, minimal: bool) -> Result<(), String> {
+async fn set_panel_size(window: WebviewWindow, minimal: bool, scale_factor: f64) -> Result<(), String> {
     #[cfg(windows)] suppress_popup_dismissal();
-    let size = if minimal {
-        tauri::LogicalSize::new(370.0, 610.0)
-    } else {
-        tauri::LogicalSize::new(520.0, 900.0)
-    };
+    let (width, height): (f64, f64) = if minimal { (370.0, 540.0) } else { (520.0, 650.0) };
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let monitor = monitor_for_position(&window, position.x, position.y)?;
+    let (size, content_scale) = panel_content_fit(width, height, scale_factor, monitor.work_area().size)?;
     window.set_size(size).map_err(|e| e.to_string())?;
-    #[cfg(windows)]
-    if !PANEL_PINNED.load(Ordering::Acquire) {
-        place_popup(&window, None)?;
+    #[cfg(windows)] apply_panel_corner_region(&window, size, 18.0*scale_factor*content_scale)?;
+    #[cfg(windows)] {
+        if !PANEL_PINNED.load(Ordering::Acquire) {
+            place_popup(&window, last_tray_rect())?;
+        } else {
+            let position=window.outer_position().map_err(|e|e.to_string())?;
+            set_panel_position(window.clone(),position.x,position.y).await?;
+        }
     }
     Ok(())
 }
 
+#[tauri::command]
+async fn fit_panel_height(window: WebviewWindow, height: f64, minimal: bool, scale_factor: f64) -> Result<f64, String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let monitor = monitor_for_position(&window, position.x, position.y)?;
+    let width = if minimal { 370.0 } else { 520.0 };
+    let (size, content_scale) = panel_content_fit(width, height, scale_factor, monitor.work_area().size)?;
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    if inner != size {
+        window.set_size(size).map_err(|e| e.to_string())?;
+        #[cfg(windows)] {
+            if !PANEL_PINNED.load(Ordering::Acquire) {
+                place_popup(&window, last_tray_rect())?;
+            } else {
+                let position=window.outer_position().map_err(|e|e.to_string())?;
+                set_panel_position(window.clone(),position.x,position.y).await?;
+            }
+        }
+    }
+    #[cfg(windows)] apply_panel_corner_region(&window, size, 18.0*scale_factor*content_scale)?;
+    Ok(content_scale)
+}
+
+#[cfg(windows)]
+fn apply_panel_corner_region(window:&WebviewWindow,size:tauri::PhysicalSize<u32>,radius:f64) -> Result<(),String> {
+    use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn,CreateRoundRectRgn,DeleteObject,EqualRgn,GetWindowRgn,SetWindowRgn};
+    let hwnd=window.hwnd().map_err(|e|e.to_string())?.0 as isize;
+    let diameter=(radius*2.0).round().max(1.0).min(size.width.min(size.height) as f64) as i32;
+    window.run_on_main_thread(move || unsafe {
+        // Explorer-parented WebViews can expose an opaque rectangular native
+        // surface through transparent CSS corners. Clip that surface too.
+        let region=CreateRoundRectRgn(0,0,size.width as i32+1,size.height as i32+1,diameter,diameter);
+        if region.is_null() { eprintln!("Could not create Dashlet's rounded window region");return; }
+        let previous=CreateRectRgn(0,0,0,0);
+        let unchanged=!previous.is_null() && GetWindowRgn(hwnd as _,previous)!=0 && EqualRgn(previous,region)!=0;
+        if !previous.is_null() { DeleteObject(previous); }
+        if unchanged { DeleteObject(region);return; }
+        // On success Windows owns the region. Avoid reapplying an unchanged
+        // region, which would produce unnecessary native resize notifications.
+        if SetWindowRgn(hwnd as _,region,1)==0 {
+            DeleteObject(region);
+            eprintln!("Could not apply Dashlet's rounded window region");
+        }
+    }).map_err(|e|e.to_string())
+}
+
+fn panel_content_fit(width:f64,height:f64,webview_scale:f64,work_area:tauri::PhysicalSize<u32>) -> Result<(tauri::PhysicalSize<u32>,f64),String> {
+    if !width.is_finite() || !height.is_finite() || width<=0.0 || height<=0.0 || height>1_000_000.0 {
+        return Err("Panel content dimensions must be positive and finite".into());
+    }
+    if !webview_scale.is_finite() || !(0.25..=8.0).contains(&webview_scale) || work_area.width==0 || work_area.height==0 {
+        return Err("Panel display scale or work area is invalid".into());
+    }
+    // Explorer parenting can leave Tao's cached DPI different from WebView2's
+    // rendering DPI. Convert browser CSS pixels explicitly to native pixels.
+    let content_scale=1.0_f64.min(work_area.width as f64/webview_scale/width).min(work_area.height as f64/webview_scale/height);
+    let size=tauri::PhysicalSize::new(
+        ((width*content_scale*webview_scale).ceil() as u32).clamp(1,work_area.width),
+        ((height*content_scale*webview_scale).ceil() as u32).clamp(1,work_area.height),
+    );
+    Ok((size,content_scale))
+}
+
 #[cfg(windows)]
 fn desktop_worker() -> Result<windows_sys::Win32::Foundation::HWND, String> {
-    use windows_sys::Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::{EnumWindows,FindWindowExW,FindWindowW,SendMessageTimeoutW,SMTO_NORMAL}};
+    use windows_sys::Win32::{Foundation::{HWND, LPARAM}, UI::{Input::KeyboardAndMouse::IsWindowEnabled,WindowsAndMessaging::{EnumWindows,FindWindowExW,FindWindowW}}};
     unsafe extern "system" fn find_worker(hwnd: HWND, data: LPARAM) -> i32 {
-        use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowExW;
+        use windows_sys::Win32::UI::{Input::KeyboardAndMouse::IsWindowEnabled,WindowsAndMessaging::FindWindowExW};
         let view = unsafe { FindWindowExW(hwnd, std::ptr::null_mut(), "SHELLDLL_DefView\0".encode_utf16().collect::<Vec<_>>().as_ptr(), std::ptr::null()) };
         if !view.is_null() {
             let worker = unsafe { FindWindowExW(std::ptr::null_mut(), hwnd, "WorkerW\0".encode_utf16().collect::<Vec<_>>().as_ptr(), std::ptr::null()) };
-            if !worker.is_null() { unsafe { *(data as *mut HWND) = worker; } return 0; }
+            // A disabled WorkerW still displays the panel, but Windows skips
+            // it during hit testing. Only attach to an enabled shell surface.
+            if !worker.is_null() && unsafe { IsWindowEnabled(worker) } != 0 {
+                unsafe { *(data as *mut HWND) = worker; }
+                return 0;
+            }
         }
         1
     }
     unsafe {
         let progman = FindWindowW("Progman\0".encode_utf16().collect::<Vec<_>>().as_ptr(), std::ptr::null());
         if progman.is_null() { return Err("Windows desktop host was not found".into()); }
-        let mut result = 0usize;
-        SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_NORMAL, 1000, &mut result);
-        // Current Windows 11 builds create the empty wallpaper surface as a
-        // WorkerW child of Progman. Older builds expose it as a top-level
-        // sibling after the window containing SHELLDLL_DefView.
-        let child_worker = FindWindowExW(progman, std::ptr::null_mut(), "WorkerW\0".encode_utf16().collect::<Vec<_>>().as_ptr(), std::ptr::null());
-        if !child_worker.is_null() { return Ok(child_worker); }
+        // Prefer the enabled WorkerW after SHELLDLL_DefView. A disabled
+        // wallpaper WorkerW can render the widget but swallows all mouse hit
+        // tests, leaving the WebView live but unusable.
         let mut worker: HWND = std::ptr::null_mut();
         EnumWindows(Some(find_worker), &mut worker as *mut HWND as LPARAM);
-        if worker.is_null() { return Err("Desktop WorkerW surface was not found".into()); }
-        Ok(worker)
+        if !worker.is_null() { return Ok(worker); }
+        let child_worker = FindWindowExW(progman, std::ptr::null_mut(), "WorkerW\0".encode_utf16().collect::<Vec<_>>().as_ptr(), std::ptr::null());
+        if !child_worker.is_null() && IsWindowEnabled(child_worker) != 0 { return Ok(child_worker); }
+        // Some Windows 11 builds expose only a disabled wallpaper WorkerW.
+        // Progman is the enabled desktop root; parenting there keeps the
+        // widget below normal app windows while retaining mouse hit testing.
+        if IsWindowEnabled(progman) != 0 { return Ok(progman); }
+        Err("No enabled Windows desktop surface was found".into())
     }
 }
 
 #[cfg(windows)]
 fn attach_to_desktop(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::{
+        Graphics::Gdi::ScreenToClient,
         UI::WindowsAndMessaging::{GetParent,GetWindowLongPtrW,GetWindowRect,IsWindow,SetParent,SetWindowLongPtrW,SetWindowPos,GWL_STYLE,HWND_TOP,SWP_FRAMECHANGED,SWP_SHOWWINDOW,WS_CHILD,WS_POPUP},
-        Foundation::RECT,
+        Foundation::{POINT,RECT},
     };
     remove_window_chrome(window)?;
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
@@ -312,11 +577,13 @@ fn attach_to_desktop(window: &WebviewWindow) -> Result<(), String> {
         if GetWindowRect(hwnd.0, &mut rect) == 0 { return Err("Could not read Dashlet window bounds".into()); }
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
+        let mut position = POINT { x: rect.left, y: rect.top };
         let style = GetWindowLongPtrW(hwnd.0, GWL_STYLE) as u32;
         SetWindowLongPtrW(hwnd.0, GWL_STYLE, ((style & !WS_POPUP) | WS_CHILD) as isize);
         SetParent(hwnd.0, parent);
         if GetParent(hwnd.0) != parent { return Err("Windows did not attach Dashlet to the desktop surface".into()); }
-        if SetWindowPos(hwnd.0, HWND_TOP, 40, 40, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW) == 0 {
+        if ScreenToClient(parent, &mut position) == 0 { return Err("Could not preserve Dashlet's screen position on the desktop".into()); }
+        if SetWindowPos(hwnd.0, HWND_TOP, position.x, position.y, width, height, SWP_FRAMECHANGED | SWP_SHOWWINDOW) == 0 {
             return Err("Windows could not place Dashlet on the desktop surface".into());
         }
     }
@@ -355,6 +622,10 @@ fn recreate_desktop_panel(app: &tauri::AppHandle) -> Result<(), String> {
     .title("dashlet")
     .inner_size(520.0, 900.0)
     .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .skip_taskbar(true)
     .transparent(true)
     .shadow(false)
     .visible(false)
@@ -391,9 +662,20 @@ fn show_panel(app: &tauri::AppHandle) {
     #[cfg(not(windows))] let window = app.get_webview_window("main");
     if let Some(window) = window {
         #[cfg(windows)]
-        if !PANEL_PINNED.load(Ordering::Acquire) { let _ = place_popup(&window, None); }
+        if !PANEL_PINNED.load(Ordering::Acquire) { let _ = place_popup(&window, last_tray_rect()); }
         let _ = window.show();
         let _ = window.set_focus();
+    } else {
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let builder = tauri::WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::App("index.html".into()))
+                .title("dashlet").inner_size(370.0,540.0).visible(false).decorations(false).resizable(false).maximizable(false).minimizable(false).skip_taskbar(true).transparent(true).shadow(false);
+            if let Ok(window) = builder.build() {
+                #[cfg(windows)] { let _ = place_popup(&window,last_tray_rect()); }
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        });
     }
 }
 
@@ -409,6 +691,10 @@ fn toggle_panel(app: &tauri::AppHandle) {
 
 #[cfg(windows)]
 fn place_popup(window: &WebviewWindow, tray_rect: Option<tauri::Rect>) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOCOPYBITS, SWP_NOACTIVATE, SWP_NOSIZE,
+        SWP_NOOWNERZORDER, SWP_NOZORDER,
+    };
     use tauri::PhysicalPosition;
 
     remove_window_chrome(window)?;
@@ -459,52 +745,153 @@ fn place_popup(window: &WebviewWindow, tray_rect: Option<tauri::Rect>) -> Result
         let center_y = position.y + size.height as i32 / 2;
         let x = center_x - width / 2;
         let y = if center_y > top + (bottom - top) / 2 {
-            position.y - height - 8
+            position.y - height
         } else {
-            position.y + size.height as i32 + 8
+            position.y + size.height as i32
         };
         (x, y)
     } else {
-        (right - width - 8, bottom - height - 8)
+        (right - width - 8, bottom - height)
     };
     x = x.clamp(left, (right - width).max(left));
     y = y.clamp(top, (bottom - height).max(top));
-    window.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    if unsafe {
+        SetWindowPos(
+            hwnd.0,
+            std::ptr::null_mut(),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
+        )
+    } == 0
+    {
+        return Err("Windows could not place the Dashlet popup".into());
+    }
+    redraw_window(hwnd.0);
     Ok(())
+}
+
+#[cfg(windows)]
+fn redraw_window(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::Graphics::Gdi::{
+        RedrawWindow, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
+    };
+
+    unsafe {
+        RedrawWindow(
+            hwnd,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
+        );
+    }
+}
+
+#[cfg(windows)]
+fn borderless_panel_style(style: u32) -> u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        WS_CAPTION, WS_THICKFRAME, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_SYSMENU,
+    };
+    style & !(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn panel_style_subclass(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+    _id: usize,
+    _data: usize,
+) -> isize {
+    use windows_sys::Win32::UI::{
+        Shell::DefSubclassProc,
+        WindowsAndMessaging::{GWL_STYLE, STYLESTRUCT, WM_STYLECHANGING, WM_NCPAINT, WM_NCACTIVATE},
+    };
+    // Tao regenerates native styles from its cached window flags on state
+    // changes. Keep caption pixels out of our transparent client surface.
+    if message == WM_STYLECHANGING && wparam as i32 == GWL_STYLE && lparam != 0 {
+        let styles = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+        styles.styleNew = borderless_panel_style(styles.styleNew);
+    }
+    if message == WM_NCPAINT { return 0; }
+    // Let Tao process activation and focus, but tell DefWindowProc not to
+    // paint a native frame behind the transparent WebView.
+    let lparam = if message == WM_NCACTIVATE { -1 } else { lparam };
+    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
 
 #[cfg(windows)]
 fn remove_window_chrome(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-        WS_CAPTION, WS_CHILD, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
-        WS_THICKFRAME,
+        WS_CHILD, WS_POPUP, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW,
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    let native_handle = hwnd.0 as isize;
+    // Subclasses must be installed on the thread that owns the native window.
+    window.run_on_main_thread(move || unsafe {
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(
+            native_handle as _, Some(panel_style_subclass), 0x44415348, 0,
+        );
+    }).map_err(|e| e.to_string())?;
     unsafe {
-        let mut style = GetWindowLongPtrW(hwnd.0, GWL_STYLE) as u32;
-        style &= !(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+        let old_style = GetWindowLongPtrW(hwnd.0, GWL_STYLE) as u32;
+        let mut style = borderless_panel_style(old_style);
         if style & WS_CHILD == 0 { style |= WS_POPUP; }
-        SetWindowLongPtrW(hwnd.0, GWL_STYLE, style as isize);
-        if SetWindowPos(
-            hwnd.0,
-            std::ptr::null_mut(),
-            0,
-            0,
-            0,
-            0,
-            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
-        ) == 0 {
-            return Err("Windows could not apply the borderless panel style".into());
+        let old_ex_style = GetWindowLongPtrW(hwnd.0, GWL_EXSTYLE) as u32;
+        let expose_for_ui_test = cfg!(debug_assertions) && std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some();
+        let ex_style = if expose_for_ui_test {
+            (old_ex_style | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW
+        } else {
+            (old_ex_style | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW
+        };
+        if style != old_style || ex_style != old_ex_style {
+            SetWindowLongPtrW(hwnd.0, GWL_STYLE, style as isize);
+            SetWindowLongPtrW(hwnd.0, GWL_EXSTYLE, ex_style as isize);
+            if SetWindowPos(
+                hwnd.0,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE,
+            ) == 0 {
+                return Err("Windows could not apply the borderless panel style".into());
+            }
+            redraw_window(hwnd.0);
         }
     }
     Ok(())
 }
 
 #[cfg(windows)]
+fn accept_tray_toggle() -> bool {
+    let now = Instant::now();
+    let Ok(mut last) = LAST_TRAY_TOGGLE.get_or_init(|| Mutex::new(None)).lock() else { return true; };
+    if last.is_some_and(|previous| now.duration_since(previous) < std::time::Duration::from_millis(350)) {
+        return false;
+    }
+    *last = Some(now);
+    true
+}
+
+#[cfg(windows)]
 fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
+    if PANEL_PINNED.load(Ordering::Acquire) {
+        if let Some(window) = panel_window(app) {
+            if !window.is_visible().unwrap_or(false) { let _ = window.show(); }
+        }
+        return;
+    }
+    if !accept_tray_toggle() { return; }
     suppress_popup_dismissal();
+    if let Ok(mut last) = LAST_TRAY_RECT.get_or_init(|| Mutex::new(None)).lock() { *last = Some(rect.clone()); }
     if let Some(window) = panel_window(app) {
         if window.is_visible().unwrap_or(false) {
             let _ = window.hide();
@@ -516,6 +903,11 @@ fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
             let _ = window.set_focus();
         }
     }
+}
+
+#[cfg(windows)]
+fn last_tray_rect() -> Option<tauri::Rect> {
+    LAST_TRAY_RECT.get().and_then(|r| r.lock().ok()).and_then(|r| r.clone())
 }
 
 #[cfg(windows)]
@@ -531,17 +923,28 @@ fn suppress_popup_dismissal() {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(|app| {
+            #[cfg(windows)]
+            if cfg!(debug_assertions) && std::env::var_os("DASHLET_KEEP_POPUP_OPEN").is_some() {
+                PANEL_DIALOG_OPEN.store(true, Ordering::Release);
+            }
             let show = MenuItem::with_id(app, "show", "Show Dashlet", true, None::<&str>)?;
+            let recover = MenuItem::with_id(app, "recover", "Recover panel as popup", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &recover, &quit])?;
             TrayIconBuilder::new()
                 .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?)
                 .menu(&menu)
                 .tooltip("Dashlet")
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show_panel(app),
+                    "recover" => {
+                        #[cfg(windows)] let window = panel_window(app);
+                        #[cfg(not(windows))] let window = app.get_webview_window("main");
+                        if let Some(window) = window { let _ = window.emit("recover-panel", ()); }
+                        else { show_panel(app); }
+                    },
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -556,21 +959,27 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     window.set_decorations(false)?;
                     window.set_shadow(false)?;
-                    let _ = place_popup(&window, None);
+                    window.set_skip_taskbar(true)?;
+                    #[cfg(debug_assertions)]
+                    if std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some() { window.set_skip_taskbar(false)?; }
+                    place_popup(&window, None)?;
+                    let panel = window.clone();
+                    window.run_on_main_thread(move || { let _ = panel.show(); })?;
                 }
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || loop {
                     std::thread::sleep(std::time::Duration::from_secs(2));
-                    if !DESKTOP_PINNED.load(Ordering::Acquire) { continue; }
+                    if !PANEL_PINNED.load(Ordering::Acquire) { continue; }
                     if let Some(window) = panel_window(&app_handle) {
-                        if ensure_desktop_attachment(&window).is_err() {
+                        if DESKTOP_PINNED.load(Ordering::Acquire) && ensure_desktop_attachment(&window).is_err() {
                             let hwnd_valid = window.hwnd().map(|hwnd| unsafe {
                                 windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(hwnd.0) != 0
                             }).unwrap_or(false);
                             if !hwnd_valid { let _ = recreate_desktop_panel(&app_handle); }
                         }
+                        let _ = keep_pinned_panel_in_work_area(&window);
                     } else {
-                        let _ = recreate_desktop_panel(&app_handle);
+                        if DESKTOP_PINNED.load(Ordering::Acquire) { let _ = recreate_desktop_panel(&app_handle); }
                     }
                 });
             }
@@ -578,19 +987,207 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             #[cfg(windows)]
+            if matches!(event, tauri::WindowEvent::ScaleFactorChanged { .. })
+                && PANEL_PINNED.load(Ordering::Acquire)
+            {
+                let app = window.app_handle().clone();
+                let label = window.label().to_string();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    if PANEL_PINNED.load(Ordering::Acquire) {
+                        if let Some(window) = app.get_webview_window(&label) { let _ = keep_pinned_panel_in_work_area(&window); }
+                    }
+                });
+            }
+            #[cfg(windows)]
             if matches!(event, tauri::WindowEvent::Focused(false))
-                && !PANEL_PINNED.load(Ordering::Acquire)
-                && !PANEL_DIALOG_OPEN.load(Ordering::Acquire)
+                && popup_should_dismiss(
+                    PANEL_PINNED.load(Ordering::Acquire),
+                    PANEL_DIALOG_OPEN.load(Ordering::Acquire),
+                    cfg!(debug_assertions) && std::env::var_os("DASHLET_KEEP_POPUP_OPEN").is_some(),
+                )
             {
                 let window = window.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(120));
-                    if !SUPPRESS_POPUP_DISMISS.load(Ordering::Acquire)
-                        && !PANEL_DIALOG_OPEN.load(Ordering::Acquire)
-                    { let _ = window.hide(); }
+                    if popup_should_dismiss(
+                        PANEL_PINNED.load(Ordering::Acquire),
+                        PANEL_DIALOG_OPEN.load(Ordering::Acquire),
+                        SUPPRESS_POPUP_DISMISS.load(Ordering::Acquire)
+                            || (cfg!(debug_assertions) && std::env::var_os("DASHLET_KEEP_POPUP_OPEN").is_some()),
+                    ) { let _ = window.hide(); }
                 });
             }
         })
         .run(tauri::generate_context!())
         .expect("error while running Dashlet");
+}
+
+#[cfg(test)]
+mod milestone_three_tests {
+    use super::*;
+
+    #[test]
+    fn browser_dpi_sizes_complete_panel_in_native_pixels() {
+        for dpi in [1.0,1.25,1.5,2.0] {
+            for (width,height) in [(370.0,403.0),(520.0,531.0),(370.0,675.0)] {
+                let (size,fit)=panel_content_fit(width,height,dpi,tauri::PhysicalSize::new(2560,1392)).unwrap();
+                assert_eq!(fit,1.0);
+                assert_eq!(size.width,(width*dpi).ceil() as u32);
+                assert_eq!(size.height,(height*dpi).ceil() as u32);
+            }
+        }
+    }
+
+    #[test]
+    fn settings_fit_small_work_area_without_clipping_at_high_dpi() {
+        let (size,fit)=panel_content_fit(370.0,675.0,2.0,tauri::PhysicalSize::new(1920,1032)).unwrap();
+        assert!(fit<1.0);
+        assert_eq!(size.height,1032);
+        assert!(370.0*fit*2.0<=size.width as f64);
+        assert!(675.0*fit*2.0<=size.height as f64+0.001);
+        assert!(panel_content_fit(370.0,f64::NAN,1.0,tauri::PhysicalSize::new(1920,1032)).is_err());
+        assert!(panel_content_fit(370.0,675.0,0.0,tauri::PhysicalSize::new(1920,1032)).is_err());
+    }
+
+    #[test]
+    fn dragging_past_secondary_outer_edge_stays_on_secondary() {
+        let secondary=(tauri::PhysicalPosition::new(-1920,121),tauri::PhysicalSize::new(1920,1080));
+        let primary=(tauri::PhysicalPosition::new(0,0),tauri::PhysicalSize::new(2560,1440));
+        for x in [-1921,-2500,i32::MIN] {
+            assert!(distance_to_monitor_bounds(x,500,secondary.0,secondary.1)<distance_to_monitor_bounds(x,500,primary.0,primary.1));
+            assert_eq!(clamp_window_position(x,500,secondary.0,tauri::PhysicalSize::new(1920,1032),tauri::PhysicalSize::new(520,531)),(-1920,500));
+        }
+    }
+
+    #[test]
+    fn nearest_monitor_distance_handles_gaps_and_extreme_coordinates() {
+        let left=tauri::PhysicalPosition::new(-1920,121);
+        let size=tauri::PhysicalSize::new(1920,1080);
+        assert_eq!(distance_to_monitor_bounds(-100,500,left,size),0);
+        assert_eq!(distance_to_monitor_bounds(-1921,120,left,size),2);
+        assert!(distance_to_monitor_bounds(i32::MAX,i32::MAX,left,size)>0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_style_blocks_restored_caption_without_changing_parent_mode() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        for mode in [WS_CHILD, WS_POPUP] {
+            let restored = mode | WS_VISIBLE | WS_CLIPSIBLINGS | WS_OVERLAPPEDWINDOW;
+            let cleaned = borderless_panel_style(restored);
+            assert_eq!(cleaned & WS_OVERLAPPEDWINDOW, 0);
+            assert_eq!(cleaned & (mode | WS_VISIBLE | WS_CLIPSIBLINGS), mode | WS_VISIBLE | WS_CLIPSIBLINGS);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn desktop_host_selection_never_returns_a_disabled_window() {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
+        let host = desktop_worker().expect("an enabled desktop host should be available");
+        assert_ne!(unsafe { IsWindowEnabled(host) }, 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn stale_focus_loss_does_not_dismiss_a_newly_pinned_panel() {
+        assert!(!popup_should_dismiss(true, false, false));
+        assert!(!popup_should_dismiss(false, true, false));
+        assert!(!popup_should_dismiss(false, false, true));
+        assert!(popup_should_dismiss(false, false, false));
+    }
+
+    #[test]
+    fn migrates_v1_drive_selection_without_losing_visibility_choice() {
+        let legacy = UserSettings { version:1, drives:vec!["D: (Data)".into()], ..UserSettings::default() };
+        let migrated = normalize_settings(legacy);
+        assert_eq!(migrated.version,2);
+        assert!(!migrated.all_drives);
+        assert_eq!(migrated.drives,vec!["D: (Data)"]);
+    }
+
+    #[test]
+    fn preserves_explicitly_empty_custom_drive_selection() {
+        let custom = UserSettings { version:2, all_drives:false, drives:vec![], ..UserSettings::default() };
+        let normalized = normalize_settings(custom);
+        assert!(!normalized.all_drives);
+        assert!(normalized.drives.is_empty());
+    }
+
+    #[test]
+    fn clamps_panel_inside_negative_origin_work_area_above_taskbar() {
+        let (x,y)=clamp_window_position(
+            -2400, 900,
+            tauri::PhysicalPosition::new(-1920,40),
+            tauri::PhysicalSize::new(1920,1040),
+            tauri::PhysicalSize::new(370,540),
+        );
+        assert_eq!((x,y),(-1920,540));
+    }
+
+    #[test]
+    fn clamps_saved_position_back_to_a_remaining_monitor() {
+        let (x,y)=clamp_window_position(
+            2560, 900,
+            tauri::PhysicalPosition::new(-1920,40),
+            tauri::PhysicalSize::new(1920,1040),
+            tauri::PhysicalSize::new(520,650),
+        );
+        assert_eq!((x,y),(-520,430));
+    }
+
+    #[test]
+    fn keeps_panel_origin_visible_when_panel_exceeds_work_area() {
+        let (x,y)=clamp_window_position(
+            5000, 5000,
+            tauri::PhysicalPosition::new(100,200),
+            tauri::PhysicalSize::new(320,400),
+            tauri::PhysicalSize::new(520,650),
+        );
+        assert_eq!((x,y),(100,200));
+    }
+
+    #[test]
+    fn resizes_panel_with_physical_work_area_at_different_dpi_scales() {
+        let current = tauri::PhysicalSize::new(1600,1200);
+        let work_area = tauri::PhysicalSize::new(1200,900);
+        for scale in [1.0,1.25,1.5,2.0] {
+            let (width,height)=logical_size_inside_work_area(current,work_area,scale);
+            assert!((width*scale-1200.0).abs()<0.01);
+            assert!((height*scale-900.0).abs()<0.01);
+        }
+    }
+
+    #[test]
+    fn distinguishes_connected_and_removed_monitor_origins() {
+        let primary_position = tauri::PhysicalPosition::new(0, 0);
+        let primary_size = tauri::PhysicalSize::new(2560, 1440);
+        let left_position = tauri::PhysicalPosition::new(-1920, 121);
+        let left_size = tauri::PhysicalSize::new(1920, 1080);
+        assert!(point_in_monitor_bounds(2182, 989, primary_position, primary_size));
+        assert!(point_in_monitor_bounds(-1200, 500, left_position, left_size));
+        assert!(!point_in_monitor_bounds(5000, 1000, primary_position, primary_size));
+    }
+
+    #[test]
+    fn atomically_replaces_saved_settings_file() {
+        let unique=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir=std::env::temp_dir().join(format!("dashlet-settings-test-{}-{unique}",std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path=dir.join("settings.json");
+        let mut settings=UserSettings::default();
+        settings.mode="desktop".into();
+        settings.position=Some((140,250));
+        persist_settings(&path,&settings).unwrap();
+        settings.tint="#be3344".into();
+        persist_settings(&path,&settings).unwrap();
+        let restored:UserSettings=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(restored.tint,"#be3344");
+        let restored=normalize_settings(restored);
+        assert_eq!(restored.tint,"#be3344");
+        assert_eq!(restored.mode,"desktop");
+        assert_eq!(restored.position,Some((140,250)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
