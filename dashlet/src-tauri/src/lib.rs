@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use sysinfo::{Disks, System};
+mod sampler;
+mod integration_events;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -11,7 +12,6 @@ use std::time::Instant;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
 #[cfg(windows)]
 static LAST_TRAY_RECT: OnceLock<Mutex<Option<tauri::Rect>>> = OnceLock::new();
 #[cfg(windows)]
@@ -70,8 +70,11 @@ fn save_settings(app: tauri::AppHandle, mut settings: UserSettings) -> Result<()
     if !settings.tint.starts_with('#') || settings.tint.len() != 7 || !settings.tint[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err("Tint must be a six-digit hex color".into()); }
     settings.opacity = settings.opacity.clamp(35, 100);
     let path = settings_path(&app)?;
-    persist_settings(&path, &settings)
+    persist_settings(&path,&settings)?;
+    sampler::configure(&settings);
+    Ok(())
 }
+
 fn clamp_window_position(x:i32,y:i32, monitor:tauri::PhysicalPosition<i32>, monitor_size:tauri::PhysicalSize<u32>, panel_size:tauri::PhysicalSize<u32>) -> (i32,i32) {
     let left=monitor.x; let top=monitor.y;
     let max_x=(left+monitor_size.width as i32-panel_size.width.min(monitor_size.width) as i32).max(left);
@@ -192,12 +195,13 @@ fn popup_should_dismiss(pinned: bool, dialog_open: bool, suppression_active: boo
     !pinned && !dialog_open && !suppression_active
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct Drive { name: String, total: u64, available: u64 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct Probe {
     cpu_percent: f32,
+    cpu_history: Vec<f32>,
     memory_used: u64,
     memory_total: u64,
     drives: Vec<Drive>,
@@ -206,7 +210,7 @@ struct Probe {
     recycle_bin: BinStatus,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct MediaStatus { available: bool, title: String, artist: String, source: String, message: String }
 
 #[cfg(windows)]
@@ -231,7 +235,12 @@ fn current_media() -> MediaStatus {
 fn current_media() -> MediaStatus { MediaStatus { available:false,title:String::new(),artist:String::new(),source:String::new(),message:"Not supported".into() } }
 
 #[tauri::command]
-fn control_media(action: String) -> Result<(), String> {
+async fn control_media(action: String) -> Result<(), String> {
+    if !["toggle","next"].contains(&action.as_str()){return Err("Unknown media action".into());}
+    tauri::async_runtime::spawn_blocking(move||control_media_inner(action)).await.map_err(|error|error.to_string())?
+}
+
+fn control_media_inner(action:String)->Result<(),String>{
     #[cfg(windows)] {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Manager;
         let accepted = pollster::block_on(async {
@@ -250,7 +259,7 @@ fn control_media(action: String) -> Result<(), String> {
     #[cfg(not(windows))] { let _=action; Err("Not supported".into()) }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct AudioStatus { volume: f32, muted: bool, available: bool, message: String }
 
 #[cfg(windows)]
@@ -305,7 +314,7 @@ fn media_key(action: String) -> Result<(), String> {
     #[cfg(not(windows))] { let _=action; Err("Media controls are not supported on this platform".into()) }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 struct BinStatus { available: bool, items: u32, bytes: u64, message: String }
 
 #[cfg(windows)]
@@ -329,25 +338,14 @@ fn bin_status() -> BinStatus {
 fn bin_status() -> BinStatus { BinStatus { available:false, items:0, bytes:0, message:"Not supported on this platform".into() } }
 
 #[tauri::command]
-fn system_probe() -> Probe {
-    let system = SYSTEM.get_or_init(|| Mutex::new(System::new_all()));
-    let mut sys = system.lock().expect("system sampler poisoned");
-    sys.refresh_cpu_usage();
-    sys.refresh_memory();
-    let disks = Disks::new_with_refreshed_list();
-    Probe {
-        cpu_percent: sys.global_cpu_usage(),
-        memory_used: sys.used_memory(),
-        memory_total: sys.total_memory(),
-        drives: disks.list().iter().map(|d| Drive {
-            name: format!("{} ({})", d.mount_point().display(), d.name().to_string_lossy()),
-            total: d.total_space(), available: d.available_space(),
-        }).collect(),
-        media: current_media(),
-        audio: audio_status(),
-        recycle_bin: bin_status(),
-    }
+fn system_probe(window:WebviewWindow,force:Option<bool>) -> Option<Probe> {
+    if !window.is_visible().unwrap_or(false) {return None;}
+    if force.unwrap_or(false) {sampler::request_controls();}
+    sampler::snapshot()
 }
+
+#[tauri::command]
+fn set_monitor_settings_open(open:bool){sampler::settings_open(open);}
 
 #[tauri::command]
 fn open_recycle_bin() -> Result<(), String> {
@@ -923,8 +921,10 @@ fn suppress_popup_dismissal() {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(|app| {
+            let saved=load_settings(app.handle().clone()).unwrap_or_default();
+            sampler::start(app.handle().clone(),&saved);
             #[cfg(windows)]
             if cfg!(debug_assertions) && std::env::var_os("DASHLET_KEEP_POPUP_OPEN").is_some() {
                 PANEL_DIALOG_OPEN.store(true, Ordering::Release);
