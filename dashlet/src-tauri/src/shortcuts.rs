@@ -17,7 +17,7 @@ fn parse(value: &str) -> Result<Option<Shortcut>, String> {
     }
     let shortcut = value
         .parse::<Shortcut>()
-        .map_err(|error| format!("Invalid shortcut: {error}"))?;
+        .map_err(|_| "Invalid shortcut. Use a combination such as Ctrl+Alt+D".to_string())?;
     if !shortcut
         .mods
         .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
@@ -57,7 +57,8 @@ pub(super) fn configure(app: &tauri::AppHandle, value: &str) -> Result<String, S
                     }
                 })
                 .map_err(|error| {
-                    format!("Shortcut unavailable; choose another combination: {error}")
+                    eprintln!("Could not register global shortcut {value:?}: {error}");
+                    "Shortcut unavailable. Choose another combination or apply again when it is free".to_string()
                 })?;
         }
         if let Some(old) = current.shortcut {
@@ -65,7 +66,8 @@ pub(super) fn configure(app: &tauri::AppHandle, value: &str) -> Result<String, S
                 if let Some(new) = desired {
                     let _ = app.global_shortcut().unregister(new);
                 }
-                return Err(format!("Could not replace the previous shortcut: {error}"));
+                eprintln!("Could not remove previous global shortcut: {error}");
+                return Err("Could not replace the previous shortcut. Please try again".into());
             }
         }
     }
