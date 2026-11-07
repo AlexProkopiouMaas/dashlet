@@ -21,6 +21,8 @@
   let emptyConfirmOpen = $state(false);
   let emptyConfirmCount = $state(0);
   let cancelEmptyButton = $state<HTMLButtonElement>();
+  let confirmEmptyButton = $state<HTMLButtonElement>();
+  let emptyBinTrigger:HTMLElement|null = null;
   let dragging = false;
   let dragReleased = false;
   let dragStart:{x:number;y:number;px:number;py:number;scale:number}|null = null;
@@ -109,6 +111,7 @@
     try { await invoke('open_recycle_bin'); } catch (e) { error = String(e); }
   }
   async function emptyBin() {
+    emptyBinTrigger=document.activeElement instanceof HTMLElement?document.activeElement:null;
     emptyConfirmCount = probe?.recycle_bin.items ?? 0;
     error = '';
     try { await invoke('set_popup_dialog', { open: true }); emptyConfirmOpen = true; }
@@ -116,6 +119,7 @@
   }
   async function cancelEmptyBin() {
     emptyConfirmOpen = false;
+    requestAnimationFrame(()=>emptyBinTrigger?.focus());
     try { await invoke('set_popup_dialog', { open: false }); } catch (e) { error = String(e); }
   }
   async function confirmEmptyBin() {
@@ -168,6 +172,12 @@
     }
     refresh();
     const onKeydown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' && emptyConfirmOpen) {
+        event.preventDefault();
+        if(document.activeElement===cancelEmptyButton)confirmEmptyButton?.focus();
+        else cancelEmptyButton?.focus();
+        return;
+      }
       if (event.key === 'Escape' && emptyConfirmOpen) { event.preventDefault(); void cancelEmptyBin(); return; }
       if (event.key === 'Escape' && !pinned) {
         event.preventDefault();
@@ -206,7 +216,7 @@
   {/each}
   {/if}
   {#if error || probeError}<p class="error" role="alert"><span>{error || `Status update failed: ${probeError}`}</span><button class="dismiss-error" aria-label="Dismiss error" onclick={dismissErrors}>×</button></p>{/if}
-  {#if emptyConfirmOpen}<div class="confirm-backdrop" role="presentation" onclick={e=>{if(e.target===e.currentTarget)void cancelEmptyBin();}}><div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="empty-title" aria-describedby="empty-description"><h2 id="empty-title">Empty Recycle Bin?</h2><p id="empty-description">Permanently delete {emptyConfirmCount} item(s)? This cannot be undone.</p><div class="confirm-actions"><button class="dialog-cancel" bind:this={cancelEmptyButton} onclick={cancelEmptyBin}>Cancel</button><button class="dialog-confirm" onclick={confirmEmptyBin}>Empty bin</button></div></div></div>{/if}
+  {#if emptyConfirmOpen}<div class="confirm-backdrop" role="presentation" onclick={e=>{if(e.target===e.currentTarget)void cancelEmptyBin();}}><div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="empty-title" aria-describedby="empty-description"><h2 id="empty-title">Empty Recycle Bin?</h2><p id="empty-description">Permanently delete {emptyConfirmCount} item(s)? This cannot be undone.</p><div class="confirm-actions"><button class="dialog-cancel" bind:this={cancelEmptyButton} onclick={cancelEmptyBin}>Cancel</button><button class="dialog-confirm" bind:this={confirmEmptyButton} onclick={confirmEmptyBin}>Empty bin</button></div></div></div>{/if}
   <footer>Updates every second</footer>
 </main>
 
