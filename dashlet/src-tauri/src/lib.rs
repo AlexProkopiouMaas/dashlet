@@ -807,6 +807,18 @@ fn borderless_panel_style(style: u32) -> u32 {
 }
 
 #[cfg(windows)]
+fn panel_extended_style(style:u32,expose_for_ui_test:bool)->u32 {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_TOOLWINDOW,WS_EX_APPWINDOW};
+    if expose_for_ui_test {(style | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW}
+    else {(style | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW}
+}
+
+#[cfg(windows)]
+fn expose_panel_for_ui_test()->bool {
+    cfg!(debug_assertions) && std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some()
+}
+
+#[cfg(windows)]
 unsafe extern "system" fn panel_style_subclass(
     hwnd: windows_sys::Win32::Foundation::HWND,
     message: u32,
@@ -817,13 +829,17 @@ unsafe extern "system" fn panel_style_subclass(
 ) -> isize {
     use windows_sys::Win32::UI::{
         Shell::DefSubclassProc,
-        WindowsAndMessaging::{GWL_STYLE, STYLESTRUCT, WM_STYLECHANGING, WM_NCPAINT, WM_NCACTIVATE},
+        WindowsAndMessaging::{GWL_STYLE, GWL_EXSTYLE, STYLESTRUCT, WM_STYLECHANGING, WM_NCPAINT, WM_NCACTIVATE},
     };
     // Tao regenerates native styles from its cached window flags on state
     // changes. Keep caption pixels out of our transparent client surface.
     if message == WM_STYLECHANGING && wparam as i32 == GWL_STYLE && lparam != 0 {
         let styles = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
         styles.styleNew = borderless_panel_style(styles.styleNew);
+    }
+    if message == WM_STYLECHANGING && wparam as i32 == GWL_EXSTYLE && lparam != 0 {
+        let styles = unsafe { &mut *(lparam as *mut STYLESTRUCT) };
+        styles.styleNew = panel_extended_style(styles.styleNew,expose_panel_for_ui_test());
     }
     if message == WM_NCPAINT { return 0; }
     // Let Tao process activation and focus, but tell DefWindowProc not to
@@ -837,7 +853,7 @@ fn remove_window_chrome(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
-        WS_CHILD, WS_POPUP, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW,
+        WS_CHILD, WS_POPUP,
     };
     let hwnd = window.hwnd().map_err(|e| e.to_string())?;
     let native_handle = hwnd.0 as isize;
@@ -852,12 +868,7 @@ fn remove_window_chrome(window: &WebviewWindow) -> Result<(), String> {
         let mut style = borderless_panel_style(old_style);
         if style & WS_CHILD == 0 { style |= WS_POPUP; }
         let old_ex_style = GetWindowLongPtrW(hwnd.0, GWL_EXSTYLE) as u32;
-        let expose_for_ui_test = cfg!(debug_assertions) && std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some();
-        let ex_style = if expose_for_ui_test {
-            (old_ex_style | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW
-        } else {
-            (old_ex_style | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW
-        };
+        let ex_style = panel_extended_style(old_ex_style,expose_panel_for_ui_test());
         if style != old_style || ex_style != old_ex_style {
             SetWindowLongPtrW(hwnd.0, GWL_STYLE, style as isize);
             SetWindowLongPtrW(hwnd.0, GWL_EXSTYLE, ex_style as isize);
@@ -972,6 +983,7 @@ pub fn run() {
                     window.set_decorations(false)?;
                     window.set_shadow(false)?;
                     window.set_skip_taskbar(true)?;
+                    remove_window_chrome(&window)?;
                     #[cfg(debug_assertions)]
                     if std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some() { window.set_skip_taskbar(false)?; }
                     place_popup(&window, None)?;
@@ -1043,6 +1055,21 @@ mod milestone_three_tests {
     fn invalid_media_action_is_rejected_before_any_native_control() {
         let result=tauri::async_runtime::block_on(control_media("invalid".into()));
         assert_eq!(result,Err("Unknown media action".into()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_extended_styles_stay_tray_only_without_losing_topmost_or_transparency() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WS_EX_APPWINDOW,WS_EX_TOOLWINDOW,WS_EX_TOPMOST,WS_EX_LAYERED};
+        let state=WS_EX_APPWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED;
+        let normal=panel_extended_style(state,false);
+        assert_eq!(normal & WS_EX_APPWINDOW,0);
+        assert_ne!(normal & WS_EX_TOOLWINDOW,0);
+        assert_eq!(normal & (WS_EX_TOPMOST | WS_EX_LAYERED),state & (WS_EX_TOPMOST | WS_EX_LAYERED));
+        assert_eq!(panel_extended_style(normal,false),normal);
+        let test=panel_extended_style(normal,true);
+        assert_ne!(test & WS_EX_APPWINDOW,0);
+        assert_eq!(test & WS_EX_TOOLWINDOW,0);
     }
 
     #[test]
