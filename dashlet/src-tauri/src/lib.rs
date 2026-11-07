@@ -67,14 +67,14 @@ fn load_settings(app: tauri::AppHandle) -> Result<UserSettings, String> {
     Ok(normalize_settings(settings))
 }
 #[tauri::command]
-fn save_settings(app: tauri::AppHandle, mut settings: UserSettings) -> Result<(), String> {
+fn save_settings(app: tauri::AppHandle, mut settings: UserSettings, retry_shortcut:Option<bool>) -> Result<(), String> {
     settings.version = 2;
     if !settings.tint.starts_with('#') || settings.tint.len() != 7 || !settings.tint[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err("Tint must be a six-digit hex color".into()); }
     settings.opacity = settings.opacity.clamp(35, 100);
     settings.shortcut=settings.shortcut.trim().into();
     let path = settings_path(&app)?;
     let previous=load_settings(app.clone())?;
-    let old_registration=if previous.shortcut!=settings.shortcut{Some(shortcuts::configure(&app,&settings.shortcut)?)}else{None};
+    let old_registration=if previous.shortcut!=settings.shortcut || retry_shortcut.unwrap_or(false){Some(shortcuts::configure(&app,&settings.shortcut)?)}else{None};
     if let Err(error)=persist_settings(&path,&settings){
         if let Some(old)=old_registration{let _=shortcuts::configure(&app,&old);}
         return Err(error);
@@ -1038,6 +1038,17 @@ pub fn run() {
 #[cfg(test)]
 mod milestone_three_tests {
     use super::*;
+
+    #[test]
+    fn existing_v2_settings_gain_shortcut_without_losing_preferences() {
+        let legacy:UserSettings=serde_json::from_str(r##"{"version":2,"tint":"#25ef3c","hidden":["cpu"]}"##).unwrap();
+        let restored=normalize_settings(legacy);
+        assert_eq!(restored.shortcut,"Ctrl+Alt+D");
+        assert_eq!(restored.tint,"#25ef3c");
+        assert_eq!(restored.hidden,vec!["cpu"]);
+        let disabled:UserSettings=serde_json::from_str(r#"{"version":2,"shortcut":""}"#).unwrap();
+        assert_eq!(normalize_settings(disabled).shortcut,"");
+    }
 
     #[test]
     fn browser_dpi_sizes_complete_panel_in_native_pixels() {

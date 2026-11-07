@@ -47,7 +47,7 @@
     clearTimeout(saveTimer);
     const previous=settings.shortcut;
     shortcutBusy=true;shortcutMessage='';settings.shortcut=shortcutDraft.trim();
-    try{await invoke('save_settings',{settings});shortcutMessage=settings.shortcut?'Shortcut saved':'Shortcut disabled';}
+    try{await invoke('save_settings',{settings,retryShortcut:true});shortcutMessage=settings.shortcut?'Shortcut saved':'Shortcut disabled';}
     catch(cause){settings.shortcut=previous;shortcutMessage=String(cause);}
     finally{shortcutBusy=false;}
   }
