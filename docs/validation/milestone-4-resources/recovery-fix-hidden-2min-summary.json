@@ -1,0 +1,19 @@
+﻿{
+    "Label":  "recovery-fix-hidden-2min",
+    "StartedUtc":  "2026-11-07T19:31:58.2232098Z",
+    "ExecutableSha256":  "528842BBEEB0DC288020A0B40C8A21FB98C920A77BF73E5D4C7D5EF1EED8E6D9",
+    "DurationSeconds":  121.2,
+    "LogicalProcessors":  20,
+    "Samples":  51,
+    "AverageCpuPercent":  0.3651,
+    "PeakCpuPercent":  2.1869,
+    "AverageWorkingSetMiB":  438.57,
+    "PeakWorkingSetMiB":  448.48,
+    "PrivateMiBChange":  -2.95,
+    "HandlesChange":  51.6,
+    "VisibleSamples":  29,
+    "HiddenSamples":  22,
+    "SteadyVisibleSamples":  26,
+    "SteadyHiddenSamples":  10,
+    "MaximumVisiblePanels":  1
+}
