@@ -1,0 +1,36 @@
+# Milestone 5 validation
+
+Status: in progress; PR #5 stays draft. The user has only this PC. No formatting/reset, shared-runtime removal, display changes or Windows-feature changes are authorized or performed.
+
+## Automated checks
+
+From `dashlet/`, `npm test`, `npm run check` (zero errors/warnings), `npm run build`, and `cargo test --manifest-path src-tauri/Cargo.toml --lib` (24 tests) pass. The x64 per-user NSIS installer builds successfully in the ignored `src-tauri/target-m5` directory.
+
+Final 0.1.0 candidate: `Dashlet_0.1.0_x64-setup.exe`, 1,705,186 bytes. SHA-256: `1722897AD82ADDD641608D34F3C88594AA34052FF01BD9BC913FDD7EDD1F5569`. It is unsigned; no in-app updater is configured.
+
+## Existing-host runtime checks
+
+Windows 11 Home build 26300 already has WebView2. This is a fresh Dashlet installation on an existing Windows host, not a clean-Windows test.
+
+| Check | Result |
+| --- | --- |
+| Install | Silent setup exited 0; installed under `%LOCALAPPDATA%\Dashlet`, registered version 0.1.0 and created a Start Menu shortcut. Existing settings hash was unchanged. |
+| Startup default | No Dashlet Run entry existed before testing or after the final reinstall. Startup remains off. |
+| Hidden startup | `--autostart` launches remained hidden and responsive in saved popup, top and desktop modes. Fixed the initial implementation that could reveal a pinned panel during frontend bootstrap. |
+| Single instance | Second launch exited 0; one process remained, the same HWND became visible, tool-window=true and app-window=false. |
+| Upgrade | A **test-only 0.1.1 fixture**, changing version metadata only, installed over 0.1.0 with `/S /UPDATE`. Version registration advanced; settings hash and a seeded startup entry were retained. This fixture is not a published release. |
+| Uninstall | Exited 0, removed executable, uninstall registration and Start Menu shortcut. Settings hash remained unchanged. |
+| Startup ownership | Final hook retest preserved a seeded entry pointing to another executable and removed an entry pointing to the installed executable. Tauri's built-in cleanup removes the product-name value, so the hook captures/restores foreign registrations around that cleanup. |
+| Reinstall | Final candidate 0.1.0 reinstalled and started successfully; settings unchanged and startup off. |
+
+Raw results are in [milestone-5-evidence](milestone-5-evidence/). Lifecycle startup entries were deliberately seeded; this does **not** verify the Settings checkbox's enable/disable IPC path.
+
+The manual update instructions use `/UPDATE` to preserve startup registration. Full uninstall retains preferences when the optional application-data removal checkbox is left unchecked. Deleting user preferences was not tested.
+
+## Remaining exit gates
+
+- Verify the Settings version display and startup enable/disable checkbox in the installed app. Verify an actual sign-in starts hidden; direct `--autostart` launches are already covered. The user was not signed out.
+- Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.
+- Confirm supported Windows versions on clean environments. Current support docs conservatively name the tested Windows 11 x64 environment; Windows 10 and ARM64 remain unverified.
+
+Milestone 4 resource evidence remains in [its report](milestone-4.md); it is not a new measurement of the packaging build. Milestone 5 remains incomplete and unmerged while its exit gates are open.

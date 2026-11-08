@@ -161,6 +161,16 @@ Create a Windows installer, optional start-at-login behavior, single-instance ha
 
 Exit criterion: installable Windows build with documented supported OS versions, known limitations, and measured resource use.
 
+Progress (2026-11-08):
+- Started `milestone-5-packaging` from merged Milestone 4 `master`.
+- Added Tauri autostart and single-instance plugins. Start-at-sign-in is off by default; `--autostart` launches to tray, while a second launch requests the existing instance to show.
+- Added Settings controls for start-at-sign-in and app version. Updated the Tauri capability with the plugin's default permissions.
+- Configured a branded per-user NSIS installer with the WebView2 download bootstrapper. Built `Dashlet_0.1.0_x64-setup.exe` successfully in an isolated target directory because the existing release executable was running.
+- Added Windows install/update/uninstall guidance at [docs/release/windows.md](docs/release/windows.md); the supported target is conservatively limited to the validated Windows 11 x64 environment until clean-machine compatibility checks are complete.
+- Automated check so far: all 24 Rust library tests, frontend test, Svelte diagnostics, frontend build, and the final configured isolated NSIS installer build pass. Live testing of install/upgrade/uninstall, second-instance focus, and autostart registration/resume remains pending; do not enable autostart or replace the user's installed app during validation without coordinating the test. See [Milestone 5 validation](docs/validation/milestone-5.md).
+- Continued validation: installed the per-user app on the existing host, tested hidden `--autostart` launches in popup/top/desktop modes, and verified a second launch reveals the same HWND while retaining one process. Fixed pinned startup accidentally reopening during frontend bootstrap. A test-only 0.1.1 fixture upgraded 0.1.0 using `/UPDATE` with settings/startup registration retained. Full uninstall/reinstall preserved settings and removed the app/shortcut/own startup entry; final hook tests also preserved a registration pointing to another executable. The final 0.1.0 candidate is installed and running, startup off, with user preferences retained. Checks and raw evidence are in the validation report.
+- The user has only this PC and explicitly prohibited formatting it. No reset/format, shared-WebView2 removal, display changes or Windows-feature changes were performed. Clean-machine/runtime-bootstrapper checks and a real sign-in remain unverified; Settings version/startup UI confirmation is pending. The milestone PR remains draft and must not merge before its full exit criteria are satisfied.
+
 ## Roadmap
 
 1. Audio output device selection and per-app volume mixer.
