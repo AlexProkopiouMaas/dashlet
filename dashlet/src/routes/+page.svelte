@@ -2,7 +2,6 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { getVersion } from '@tauri-apps/api/app';
-  import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
   import { onMount } from 'svelte';
   import { isDriveVisible } from '$lib/drive-selection';
 
@@ -80,7 +79,7 @@
     const previous=startAtLogin;
     startAtLogin=enabled;
     startAtLoginBusy=true;
-    try{if(enabled)await enable();else await disable();}
+    try{await invoke('set_start_at_login',{enabled});}
     catch(cause){startAtLogin=previous;error=String(cause);}
     finally{startAtLoginBusy=false;}
   }
@@ -179,7 +178,7 @@
   onMount(() => {
     let disposed=false;
     getVersion().then(version=>{appVersion=version;}).catch(cause=>{error=String(cause);});
-    isEnabled().then(enabled=>{startAtLogin=enabled;}).catch(cause=>{error=String(cause);});
+    invoke<boolean>('start_at_login_status').then(enabled=>{startAtLogin=enabled;}).catch(cause=>{error=String(cause);});
     invoke<string|null>('shortcut_status').then(message=>{shortcutMessage=message??'';}).catch(e=>shortcutMessage=String(e));
     let unlistenRecovery:(()=>void)|undefined;
     let unlistenProbe:(()=>void)|undefined;

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 mod sampler;
 mod shortcuts;
 mod integration_events;
+mod startup;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -85,6 +86,11 @@ fn save_settings(app: tauri::AppHandle, mut settings: UserSettings, retry_shortc
 
 #[tauri::command]
 fn shortcut_status()->Option<String>{shortcuts::status()}
+
+#[tauri::command]
+fn start_at_login_status() -> Result<bool, String> { startup::is_enabled() }
+#[tauri::command]
+fn set_start_at_login(enabled: bool) -> Result<(), String> { startup::set_enabled(enabled) }
 fn clamp_window_position(x:i32,y:i32, monitor:tauri::PhysicalPosition<i32>, monitor_size:tauri::PhysicalSize<u32>, panel_size:tauri::PhysicalSize<u32>) -> (i32,i32) {
     let left=monitor.x; let top=monitor.y;
     let max_x=(left+monitor_size.width as i32-panel_size.width.min(monitor_size.width) as i32).max(left);
@@ -1007,13 +1013,9 @@ pub fn run() {
         }));
     }
     builder
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--autostart"]),
-        ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(move |app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);

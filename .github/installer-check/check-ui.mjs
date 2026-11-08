@@ -35,21 +35,27 @@ try {
   const startup = page.getByLabel('Start Dashlet when I sign in', { exact: true });
   await expect(startup).toBeEnabled();
   await expect(startup).not.toBeChecked();
-  function startupRegistration() {
-    const query = spawnSync('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Dashlet'], { encoding: 'utf8' });
+  function startupRegistration(hive = 'HKCU') {
+    const query = spawnSync('reg.exe', ['query', hive + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Dashlet', '/reg:64'], { encoding: 'utf8' });
     if (query.status === 1) return null;
     assert.equal(query.status, 0, query.stderr);
     return query.stdout;
   }
+  const machineStartupBefore = startupRegistration('HKLM');
+  report.machineStartupBefore = machineStartupBefore;
   assert.equal(startupRegistration(), null);
   await startup.check();
   await expect(startup).toBeEnabled();
-  await expect.poll(startupRegistration).toContain(process.env.DASHLET_INSTALLED_EXE);
+  await expect.poll(() => startupRegistration() ?? '').toContain(process.env.DASHLET_INSTALLED_EXE);
+  report.currentUserStartupAfterEnable = startupRegistration();
+  report.machineStartupAfterEnable = startupRegistration('HKLM');
+  assert.equal(report.machineStartupAfterEnable, machineStartupBefore);
   assert.ok(startupRegistration().includes('--autostart'));
   report.startupEnabledViaUi = true;
   await startup.uncheck();
   await expect(startup).toBeEnabled();
   await expect.poll(startupRegistration).toBeNull();
+  assert.equal(startupRegistration('HKLM'), machineStartupBefore);
   report.startupDisabledViaUi = true;
   // Force a real saved preference, then verify it survives restart/uninstall in PS.
   await page.getByLabel('Lock position', { exact: true }).check();

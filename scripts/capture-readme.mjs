@@ -49,7 +49,7 @@ try {
           case 'system_probe': return sample;
           case 'shortcut_status': return null;
           case 'plugin:app|version': return '0.1.0';
-          case 'plugin:autostart|is_enabled': return false;
+          case 'start_at_login_status': return false;
           case 'plugin:event|listen': return ++id;
           case 'plugin:event|unlisten': return;
           case 'get_panel_position': case 'set_panel_position': return [0, 0];
