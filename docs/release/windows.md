@@ -6,7 +6,7 @@ The current release target is 64-bit Windows 11. Native checks have been perform
 
 ## Install and update
 
-Download the latest `Dashlet_<version>_x64-setup.exe` from the project's GitHub Releases page and run it. The installer is per-user and does not require administrator privileges. Follow the Start Menu shortcut or use the system tray icon to show Dashlet.
+Download [`Dashlet_0.1.0_x64-setup.exe` from the v0.1.0 release](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.1.0) and run it. The installer is per-user and does not require administrator privileges. Follow the Start Menu shortcut or use the system tray icon to show Dashlet.
 
 Updates are manual: close Dashlet, download the newer installer, and run it with the `/UPDATE` argument, for example `Dashlet_0.1.1_x64-setup.exe /UPDATE`, then launch the updated app. This update mode preserves startup registration as well as preferences. Keep the existing application identifier (`com.dashlet.app`) across upgrades; preferences are stored separately under `%APPDATA%\com.dashlet.app` and are not part of the install directory.
 
@@ -24,4 +24,4 @@ Uninstall Dashlet from **Windows Settings → Apps → Installed apps**. Leave t
 
 ## Release validation limitations
 
-The installer builds as a 64-bit NSIS setup executable. Install, upgrade, uninstall and direct hidden-startup checks passed on the existing development PC, and the user confirmed startup after actual sign-in for that installed candidate. A clean Windows 11 Home build 26300.9457 guest also passed the complete runtime-present install/UI/startup/single-instance/uninstall lifecycle with the latest startup correction; see the [validation report](../validation/milestone-5.md). Installation when WebView2 is missing remains untested. The hosted Windows Server retry is supplementary evidence. Milestone 5 is not yet declared complete or approved for integration.
+The installer builds as a 64-bit NSIS setup executable. Install, upgrade, uninstall and direct hidden-startup checks passed on the existing development PC, and the user confirmed startup after actual sign-in for that installed candidate. A clean Windows 11 Home build 26300.9457 guest passed the complete runtime-present install/UI/startup/single-instance/uninstall lifecycle with the latest startup correction. The WebView2-missing bootstrapper path also passed in a snapshot-protected clone of an existing Windows 10 installation; this is not a clean Windows 10 installation or a Windows 10 support claim. Hosted Windows Server validation is supplementary evidence. See the [validation report](../validation/milestone-5.md) and retained [evidence](../validation/milestone-5-evidence/).
