@@ -16,4 +16,6 @@ The installer harness has an explicit local-VM option, `-VirtualBoxUuid`, requir
 
 Windows 11 includes WebView2, so a clean installation on this selected image covers the runtime-present case. A genuine runtime-absent/bootstrapper case still requires separate evidence; registry-only simulation would not establish it.
 
+`scripts/probe-webview2.ps1` performs read-only discovery through Microsoft's `GetAvailableCoreWebView2BrowserVersionString` API using the x64 loader from the locked `webview2-com-sys` SDK. It records the HRESULT, detected version and loader hash. The helper was verified against the existing host runtime without modifying it; guest results must be recorded separately.
+
 Sources: [Microsoft ISO download](https://www.microsoft.com/en-us/software-download/windows11), [Windows 11 requirements](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements), [QEMU Windows downloads](https://www.qemu.org/download/#windows), [7-Zip downloads](https://www.7-zip.org/download.html).
