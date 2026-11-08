@@ -50,6 +50,7 @@ $report = [ordered]@{
     os = (Get-CimInstance Win32_OperatingSystem).Caption
     osVersion = [Environment]::OSVersion.Version.ToString()
     image = $env:ImageVersion; runtimeVersions = $runtimeVersions
+    elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     commit = $env:GITHUB_SHA
     runUrl = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
     scope = 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test'
@@ -79,6 +80,9 @@ function Stop-OwnedApp {
         [void]$running.WaitForExit(10000)
     }
 }
+$browserPolicy = $null
+$browserPolicyConfigured = $false
+$launchedProcess = $null
 try {
     Assert-That (-not [string]::IsNullOrEmpty($Installer)) 'Installer path is required'
     $candidate = Get-Item -LiteralPath $Installer
@@ -95,20 +99,34 @@ try {
     Assert-That (-not (Test-Path -LiteralPath $settingsFile)) 'Installer unexpectedly wrote preferences'
     $report.checks.Add('Fresh install, version, shortcut, startup off, no seeded preferences')
 
-    # Expose CDP only in this process and its test child; no permanent env changes.
+    # Runtime 150+ intentionally ignores env/HKCU overrides for elevated hosts.
+    # Use Microsoft's supported HKLM policy, scoped to dashlet.exe, only in this
+    # disposable runner. Never change app code or downgrade the runtime for tests.
     Assert-That (-not (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue)) 'CDP port is already in use'
-    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+    Assert-That $report.elevated 'The hosted automation policy requires the elevated disposable runner'
+    $browserPolicy = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments')
+    Assert-That (-not ($browserPolicy.GetValueNames() -contains 'dashlet.exe')) 'Refusing to overwrite a pre-existing Dashlet browser policy'
+    $browserPolicy.SetValue('dashlet.exe', '--remote-debugging-port=9222', [Microsoft.Win32.RegistryValueKind]::String)
+    $browserPolicyConfigured = $true
+    $report.automationPolicy = 'Temporary HKLM AdditionalBrowserArguments for dashlet.exe; removed before hidden-start checks and in failure cleanup'
     $env:DASHLET_REPORT_DIRECTORY = $reportRoot
     $env:DASHLET_INSTALLED_EXE = $installedExe
     $env:DASHLET_EXPECTED_VERSION = $config.version
-    [void](Start-Process -FilePath $installedExe -WindowStyle Hidden -PassThru)
-    Wait-For { @(Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue).Count -gt 0 } 'WebView2 CDP endpoint did not start'
+    $launchedProcess = Start-Process -FilePath $installedExe -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $reportRoot 'app-stdout.log') -RedirectStandardError (Join-Path $reportRoot 'app-stderr.log')
+    Wait-For {
+        if ($launchedProcess.HasExited) { throw "Installed app exited before automation attached: $($launchedProcess.ExitCode)" }
+        @(Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue).Count -gt 0
+    } 'WebView2 CDP endpoint did not start'
     node (Join-Path $PSScriptRoot '../.github/installer-check/check-ui.mjs')
     Assert-That ($LASTEXITCODE -eq 0) 'Installed UI check failed; see ui.json'
     $report.checks.Add('First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view')
     $settingsHash = (Get-FileHash -LiteralPath $settingsFile).Hash
     Stop-OwnedApp
-    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+    $browserPolicy.DeleteValue('dashlet.exe', $false)
+    $browserPolicyConfigured = $false
+    $browserPolicy.Dispose()
+    $browserPolicy = $null
+    $report.automationPolicyRemovedBeforeStartupChecks = $true
 
     $background = Start-Process -FilePath $installedExe -ArgumentList '--autostart' -WindowStyle Hidden -PassThru
     Wait-For { [DashletInstallerWindows]::Panels($background.Id).Length -gt 0 } 'Hidden panel did not initialize'
@@ -143,9 +161,30 @@ try {
 } catch {
     $report.status = 'failed'
     $report.error = $_.Exception.Message
+    if ($launchedProcess) {
+        try {
+            $report.appExited = $launchedProcess.HasExited
+            $report.panelsAtFailure = @([DashletInstallerWindows]::Panels($launchedProcess.Id))
+            $processes = @(Get-CimInstance Win32_Process)
+            $descendantIds = [Collections.Generic.HashSet[uint32]]::new()
+            [void]$descendantIds.Add([uint32]$launchedProcess.Id)
+            do {
+                $previousCount = $descendantIds.Count
+                foreach ($process in $processes) {
+                    if ($descendantIds.Contains([uint32]$process.ParentProcessId)) { [void]$descendantIds.Add([uint32]$process.ProcessId) }
+                }
+            } while ($descendantIds.Count -gt $previousCount)
+            $report.processesAtFailure = @($processes | Where-Object { $descendantIds.Contains([uint32]$_.ProcessId) } | Select-Object ProcessId,ParentProcessId,Name,CommandLine)
+        } catch { $report.diagnosticError = $_.Exception.Message }
+    }
     throw
 } finally {
-    Stop-OwnedApp
-    $report.finishedUtc = [DateTime]::UtcNow.ToString('o')
-    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
+    try { Stop-OwnedApp } finally {
+        if ($browserPolicy) {
+            if ($browserPolicyConfigured) { $browserPolicy.DeleteValue('dashlet.exe', $false) }
+            $browserPolicy.Dispose()
+        }
+        $report.finishedUtc = [DateTime]::UtcNow.ToString('o')
+        $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
+    }
 }
