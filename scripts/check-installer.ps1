@@ -1,0 +1,151 @@
+param(
+    [switch]$Preflight,
+    [string]$Installer,
+    [Parameter(Mandatory=$true)][string]$ReportDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+# The test installs/uninstalls Dashlet and changes startup in the test profile.
+# Refuse local/self-hosted machines before creating anything or invoking setup.
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+    $env:RUNNER_OS -ne 'Windows' -or $env:DASHLET_ISOLATED_INSTALLER_TEST -ne '1') {
+    throw 'Only run on a disposable GitHub-hosted Windows runner'
+}
+$reportRoot = [IO.Path]::GetFullPath($ReportDirectory)
+$temporaryRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+if (-not $reportRoot.StartsWith($temporaryRoot, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Report directory must be inside RUNNER_TEMP'
+}
+$installDirectory = Join-Path $env:LOCALAPPDATA 'Dashlet'
+$settingsDirectory = Join-Path $env:APPDATA 'com.dashlet.app'
+$settingsFile = Join-Path $settingsDirectory 'settings.json'
+$installedExe = Join-Path $installDirectory 'dashlet.exe'
+$uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dashlet'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dashlet.lnk'
+function Get-StartupValue {
+    Get-ItemPropertyValue -LiteralPath $runKey -Name Dashlet -ErrorAction SilentlyContinue
+}
+function Assert-That([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+}
+# Nothing owned by a pre-existing installation may be replaced or removed.
+foreach ($existingPath in @($installDirectory, $settingsDirectory, $uninstallKey, $shortcut)) {
+    Assert-That (-not (Test-Path -LiteralPath $existingPath)) "Fresh-profile precondition failed: $existingPath"
+}
+Assert-That (-not (Get-Process dashlet -ErrorAction SilentlyContinue)) 'Dashlet is already running'
+Assert-That ([string]::IsNullOrEmpty((Get-StartupValue))) 'Dashlet startup registration already exists'
+$webviewGuid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+$runtimeVersions = @(
+    foreach ($baseKey in @('HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE')) {
+        $runtimeVersion = Get-ItemPropertyValue -LiteralPath "$baseKey\Microsoft\EdgeUpdate\Clients\$webviewGuid" -Name pv -ErrorAction SilentlyContinue
+        if ($runtimeVersion -and $runtimeVersion -ne '0.0.0.0') { $runtimeVersion }
+    }
+)
+Assert-That ($runtimeVersions.Count -gt 0) 'This check requires WebView2 present; it does not simulate a missing runtime'
+[void](New-Item -ItemType Directory -Force -Path $reportRoot)
+$report = [ordered]@{
+    status = 'preflight-passed'; startedUtc = [DateTime]::UtcNow.ToString('o')
+    os = (Get-CimInstance Win32_OperatingSystem).Caption
+    osVersion = [Environment]::OSVersion.Version.ToString()
+    image = $env:ImageVersion; runtimeVersions = $runtimeVersions
+    commit = $env:GITHUB_SHA
+    runUrl = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+    scope = 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test'
+    checks = [Collections.Generic.List[string]]::new()
+}
+$reportFile = Join-Path $reportRoot 'installer.json'
+$report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
+if ($Preflight) { return }
+
+function Invoke-Installer([string]$Executable, [string[]]$Arguments) {
+    $setup = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
+    if (-not $setup.WaitForExit(120000)) { throw 'Setup did not finish within two minutes' }
+    Assert-That ($setup.ExitCode -eq 0) "Setup returned $($setup.ExitCode)"
+}
+function Wait-For([scriptblock]$Condition, [string]$Message) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw $Message
+}
+function Stop-OwnedApp {
+    foreach ($running in @(Get-Process dashlet -ErrorAction SilentlyContinue)) {
+        Assert-That ($running.Path -eq $installedExe) 'Refusing to stop an unrelated Dashlet executable'
+        Stop-Process -Id $running.Id -Force
+        [void]$running.WaitForExit(10000)
+    }
+}
+try {
+    Assert-That (-not [string]::IsNullOrEmpty($Installer)) 'Installer path is required'
+    $candidate = Get-Item -LiteralPath $Installer
+    $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../dashlet/src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json
+    $report.version = $config.version
+    $report.installerSha256 = (Get-FileHash -LiteralPath $candidate.FullName -Algorithm SHA256).Hash
+    Add-Type -Path (Join-Path $PSScriptRoot 'installer-windows.cs')
+    Invoke-Installer $candidate.FullName @('/S')
+    Assert-That (Test-Path -LiteralPath $installedExe) 'Installed executable missing'
+    $report.executableSha256 = (Get-FileHash -LiteralPath $installedExe -Algorithm SHA256).Hash
+    Assert-That ((Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -eq $config.version) 'Installed version differs'
+    Assert-That (Test-Path -LiteralPath $shortcut) 'Start Menu shortcut missing'
+    Assert-That ([string]::IsNullOrEmpty((Get-StartupValue))) 'Install enabled startup by default'
+    Assert-That (-not (Test-Path -LiteralPath $settingsFile)) 'Installer unexpectedly wrote preferences'
+    $report.checks.Add('Fresh install, version, shortcut, startup off, no seeded preferences')
+
+    # Expose CDP only in this process and its test child; no permanent env changes.
+    Assert-That (-not (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue)) 'CDP port is already in use'
+    $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+    $env:DASHLET_REPORT_DIRECTORY = $reportRoot
+    $env:DASHLET_INSTALLED_EXE = $installedExe
+    $env:DASHLET_EXPECTED_VERSION = $config.version
+    [void](Start-Process -FilePath $installedExe -WindowStyle Hidden -PassThru)
+    Wait-For { @(Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue).Count -gt 0 } 'WebView2 CDP endpoint did not start'
+    node (Join-Path $PSScriptRoot '../.github/installer-check/check-ui.mjs')
+    Assert-That ($LASTEXITCODE -eq 0) 'Installed UI check failed; see ui.json'
+    $report.checks.Add('First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view')
+    $settingsHash = (Get-FileHash -LiteralPath $settingsFile).Hash
+    Stop-OwnedApp
+    Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+
+    $background = Start-Process -FilePath $installedExe -ArgumentList '--autostart' -WindowStyle Hidden -PassThru
+    Wait-For { [DashletInstallerWindows]::Panels($background.Id).Length -gt 0 } 'Hidden panel did not initialize'
+    $hiddenPanel = [DashletInstallerWindows]::Panels($background.Id)[0]
+    $report.hiddenPanel = $hiddenPanel
+    # Include frontend initialization and delayed native presentation in observation.
+    for ($sample = 0; $sample -lt 30; $sample++) {
+        Assert-That (-not $background.HasExited) 'Autostart process exited'
+        Assert-That (@([DashletInstallerWindows]::Panels($background.Id) | Where-Object Visible).Count -eq 0) 'Autostart unexpectedly showed a panel'
+        Start-Sleep -Milliseconds 500
+    }
+    $report.checks.Add('Direct --autostart stayed hidden for 15 seconds; actual sign-in not tested')
+    $second = Start-Process -FilePath $installedExe -WindowStyle Hidden -PassThru
+    Assert-That ($second.WaitForExit(30000)) 'Second launch did not exit'
+    Assert-That ($second.ExitCode -eq 0) 'Second launch failed'
+    Wait-For { @([DashletInstallerWindows]::Panels($background.Id) | Where-Object Visible).Count -gt 0 } 'Second launch did not reveal original panel'
+    Assert-That (@(Get-Process dashlet -ErrorAction SilentlyContinue).Count -eq 1) 'Multiple app instances remain'
+    $panel = @([DashletInstallerWindows]::Panels($background.Id) | Where-Object Visible)[0]
+    $report.revealedPanel = $panel
+    Assert-That ($panel.Handle -eq $hiddenPanel.Handle -and $panel.ToolWindow -and -not $panel.AppWindow) 'Panel identity or skip-taskbar styles incorrect'
+    $report.checks.Add('Single instance revealed same HWND with tool-window styles')
+    Stop-OwnedApp
+    Assert-That ((Get-FileHash -LiteralPath $settingsFile).Hash -eq $settingsHash) 'Preferences changed across restart'
+    Invoke-Installer (Join-Path $installDirectory 'uninstall.exe') @('/S')
+    Wait-For { -not (Test-Path -LiteralPath $installedExe) -and -not (Test-Path -LiteralPath $uninstallKey) -and -not (Test-Path -LiteralPath $shortcut) } 'Uninstall did not finish cleanup'
+    Assert-That (-not (Test-Path -LiteralPath $uninstallKey)) 'Uninstall registration remains'
+    Assert-That (-not (Test-Path -LiteralPath $shortcut)) 'Start Menu shortcut remains'
+    Assert-That ([string]::IsNullOrEmpty((Get-StartupValue))) 'Startup registration remains'
+    Assert-That ((Get-FileHash -LiteralPath $settingsFile).Hash -eq $settingsHash) 'Uninstall did not retain preferences'
+    $report.checks.Add('Uninstall removed executable, registration and shortcut; retained preferences')
+    $report.status = 'passed'
+} catch {
+    $report.status = 'failed'
+    $report.error = $_.Exception.Message
+    throw
+} finally {
+    Stop-OwnedApp
+    $report.finishedUtc = [DateTime]::UtcNow.ToString('o')
+    $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
+}

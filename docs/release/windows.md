@@ -24,4 +24,4 @@ Uninstall Dashlet from **Windows Settings → Apps → Installed apps**. Leave t
 
 ## Release validation limitations
 
-The installer currently builds as a 64-bit NSIS setup executable. A clean Windows environment, first-run WebView2 installation, installed-app upgrade/uninstall, and startup behavior after sign-in still require direct runtime validation before the Milestone 5 release is declared complete.
+The installer builds as a 64-bit NSIS setup executable. Install, upgrade, uninstall and direct hidden-startup checks passed on the existing development PC; see the [validation report](../validation/milestone-5.md). A clean Windows client environment, first-run WebView2 installation and startup after actual sign-in remain unverified. The opt-in hosted Windows Server check supplies additional evidence only after a successful recorded run. Milestone 5 is not yet declared complete.
