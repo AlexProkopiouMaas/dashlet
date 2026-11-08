@@ -194,6 +194,8 @@ static DESKTOP_PINNED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static PANEL_PINNED: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
+static START_HIDDEN: AtomicBool = AtomicBool::new(false);
+#[cfg(windows)]
 static SUPPRESS_POPUP_DISMISS: AtomicBool = AtomicBool::new(false);
 #[cfg(windows)]
 static PANEL_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
@@ -226,7 +228,7 @@ fn clear_pending_panel_startup(label: &str) -> bool {
 
 fn present_panel(window: &WebviewWindow, focus: bool) -> Result<(), String> {
     #[cfg(windows)]
-    if pending_panel_startup(window.label()).is_some() { return Ok(()); }
+    if START_HIDDEN.load(Ordering::Acquire) || pending_panel_startup(window.label()).is_some() { return Ok(()); }
     window.show().map_err(|error| error.to_string())?;
     if focus { window.set_focus().map_err(|error| error.to_string())?; }
     Ok(())
@@ -238,7 +240,7 @@ fn complete_panel_startup(window: WebviewWindow) -> Result<(), String> {
     if clear_pending_panel_startup(window.label()) {
         // The dashboard has loaded settings, fitted its contents, and restored
         // its final screen position. Do not expose temporary recovery bounds.
-        window.show().map_err(|error| error.to_string())?;
+        present_panel(&window, false)?;
     }
     Ok(())
 }
@@ -715,6 +717,8 @@ fn detach_from_desktop(window: &WebviewWindow) -> Result<(), String> {
 }
 
 fn show_panel(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    START_HIDDEN.store(false, Ordering::Release);
     #[cfg(windows)] let window = panel_window(app);
     #[cfg(not(windows))] let window = app.get_webview_window("main");
     if let Some(window) = window {
@@ -953,6 +957,7 @@ fn accept_tray_toggle() -> bool {
 
 #[cfg(windows)]
 fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
+    START_HIDDEN.store(false, Ordering::Release);
     if PANEL_PINNED.load(Ordering::Acquire) {
         if let Some(window) = panel_window(app) {
             if !window.is_visible().unwrap_or(false) { let _ = present_panel(&window, false); }
@@ -991,11 +996,25 @@ fn suppress_popup_dismissal() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let launched_at_login = std::env::args().any(|argument| argument == "--autostart");
+    #[cfg(windows)]
+    START_HIDDEN.store(launched_at_login, Ordering::Release);
+    let mut builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            show_panel(app);
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--autostart"]),
+        ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
-        .setup(|app| {
+        .setup(move |app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);
             sampler::start(app.handle().clone(),&saved);
@@ -1014,6 +1033,8 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => show_panel(app),
                     "recover" => {
+                        #[cfg(windows)]
+                        START_HIDDEN.store(false, Ordering::Release);
                         #[cfg(windows)] let window = panel_window(app);
                         #[cfg(not(windows))] let window = app.get_webview_window("main");
                         if let Some(window) = window { let _ = window.emit("recover-panel", ()); }
@@ -1039,7 +1060,9 @@ pub fn run() {
                     if std::env::var_os("DASHLET_UI_TEST_WINDOW").is_some() { window.set_skip_taskbar(false)?; }
                     place_popup(&window, None)?;
                     let panel = window.clone();
-                    window.run_on_main_thread(move || { let _ = panel.show(); })?;
+                    if !launched_at_login {
+                        window.run_on_main_thread(move || { let _ = panel.show(); })?;
+                    }
                 }
                 let app_handle = app.handle().clone();
                 std::thread::spawn(move || loop {
@@ -1052,7 +1075,7 @@ pub fn run() {
                                 // tray rather than leaving an invisible pending panel.
                                 clear_pending_panel_startup(window.label());
                                 eprintln!("Dashlet recovery did not finish initializing within 15 seconds");
-                                let _ = window.show();
+                                let _ = present_panel(&window, false);
                             }
                             continue;
                         }
