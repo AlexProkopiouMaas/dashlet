@@ -1,5 +1,5 @@
 ﻿{
-    "checkedUtc":  "2026-11-08T10:34:07.6041269Z",
+    "checkedUtc":  "2026-11-08T10:53:17.4328545Z",
     "virtualBoxVersion":  "7.2.22r175245",
     "installerSha256":  "AFD0FF1656CBE04ED88CE619594AE021419D97CCE89FA9BDC443E9A963F1713F",
     "installerSignature":  "Valid: Oracle America, Inc.",
@@ -29,5 +29,5 @@
     "usbPassthrough":  false,
     "hostWindowsFeatureChanges":  false,
     "requirementsBypass":  false,
-    "windowsInstallStatus":  "in progress; not yet a passed clean install test"
+    "windowsInstallStatus":  "Windows 11 Home build 26300.9457 installed; complete WebView2-present Dashlet lifecycle passed at bab5390"
 }

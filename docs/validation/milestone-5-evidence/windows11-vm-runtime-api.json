@@ -1,0 +1,8 @@
+{
+  "observedUtc": "2026-11-08T10:43:58.3060708Z",
+  "api": "GetAvailableCoreWebView2BrowserVersionString",
+  "hresult": 0,
+  "version": "152.0.4191.66",
+  "available": true,
+  "loaderSha256": "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+}

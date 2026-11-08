@@ -4,7 +4,7 @@
 
 A compact Windows system dashboard that opens from the tray and can be pinned to the desktop or kept above other windows. Built with Rust, Tauri 2, Svelte and TypeScript.
 
-**Release status:** Windows x64 personal-release candidate. Installer lifecycle checks have passed on the development PC, and the user confirmed startup at sign-in for the installed candidate. Clean-machine/WebView2 installation checks and runtime validation of the latest startup correction are still pending. See the [release validation report](docs/validation/milestone-5.md) for the current evidence and limitations.
+**Release status:** Windows x64 personal-release candidate. Installer lifecycle checks passed on the development PC and a clean Windows 11 VM, including the latest startup correction. The user confirmed sign-in startup for the installed candidate. Installation when WebView2 is missing remains untested. See the [release validation report](docs/validation/milestone-5.md) for the current evidence and limitations.
 
 ## A look at the app
 

@@ -59,12 +59,22 @@ A harness-only retry can reuse this retained candidate after checking the exact 
 
 The user confirmed actual sign-in startup works for the currently installed candidate. This is user-observed evidence for that installed build; it does not claim runtime verification of the newly corrected source. The user authorized a disposable VM and chose a standard public Windows 11 ISO without evaluation registration. That image is downloaded and its published SHA-256 matches. After discovering that portable QEMU lacks TPM support, the user selected VirtualBox and authorized its host software/drivers. [VM setup](local-vm.md) and clean-guest validation remain incomplete. No host formatting or Windows-feature changes were performed.
 
+## Clean Windows 11 guest result
+
+The complete runtime-present installer lifecycle **passed** in a fresh Dashlet profile on a newly installed Windows 11 Home guest, build 26300.9457. The test ran without elevation using installer SHA-256 `939DEEEA1E4C02196A8DDE639D2986FD13C71D872913063BF598782FEE97E840` and harness commit `bab5390`. WebView2 was initially 152.0.4191.66 and automatically updated to 157.0.4341.42 before the successful final run. The guest has virtual TPM 2.0 and Secure Boot enabled, without hardware-check bypasses. [Guest setup and limitations](local-vm.md) records the environment.
+
+Passed: per-user install/version/shortcut/startup-off defaults, actual first-run Minimal UI and live CPU reading, installed version, startup enable/disable through native IPC with HKLM unchanged, saved lock preference, Full view, 15 seconds of hidden `--autostart`, same-instance reveal with tool-window styles, user preferences retained across restart, and uninstall removing the executable/registration/shortcut while preserving the exact final settings file. Generated popup coordinates are allowed to re-anchor across views/restart; every user preference is compared. Raw [installer result](milestone-5-evidence/windows11-vm-installer.json), [UI result](milestone-5-evidence/windows11-vm-ui.json), [hardware evidence](milestone-5-evidence/windows11-vm-hardware.json), and app-only captures are retained. This is functional installation evidence, not a VM performance benchmark or a new sign-in test.
+
+Hosted run [42471627626](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42471627626) also passed the 27-test source checks, release build, installed UI/startup (including elevated HKCU/HKLM scope), hidden startup and same-instance reveal. It stopped on the old byte-for-byte settings comparison when popup coordinates changed; it did not complete uninstall. The corrected comparison passed in the guest. A verified-candidate hosted retry can use that run's unchanged application tree without rebuilding it.
+
+The guest's bundled WebView2 has `NoRemove=1`. No uninstallation, security-setting change or registry-only absence simulation has been attempted. The user has been offered a separate disposable Windows 10 bootstrapper-only environment, or acceptance of the missing-runtime test as a documented limitation. No option is assumed on their behalf. The completed guest is shut down to stop consuming RAM and prevent further background disk growth.
+
 ## Remaining exit gates
 
 - Complete the [opt-in hosted installer check](hosted-installer.md) after the harness correction. A successful Windows Server/WebView2-present check would add fresh-profile/installed-UI evidence; it does not replace clean Windows client or missing-runtime validation.
-- The installed candidate's actual sign-in launch is confirmed by the user. Verify the corrected application's startup/lifecycle behavior; the user's enabled startup choice remains untouched on this PC.
-- Finish clean Windows 11 setup and runtime-present installation checks, then obtain genuine runtime-absent/bootstrapper evidence. The downloaded image includes WebView2, so that download alone cannot close the absent-runtime gate. Do not alter the user's shared runtime to simulate absence.
-- Record the exact clean Windows 11 environment and remaining support limitations. Windows 10 and ARM64 support are not being declared by this milestone.
+- The installed candidate's actual sign-in launch is confirmed by the user. The corrected application's direct startup/lifecycle behavior passed in the clean Windows 11 guest; the user's enabled startup choice remains untouched on this PC.
+- Obtain genuine runtime-absent/bootstrapper evidence, or the user's explicit acceptance of that untested case as a release limitation. Clean Windows 11 runtime-present checks passed, but its bundled runtime is marked non-removable. Do not alter the user's shared runtime or simulate absence by hiding registry entries.
+- Keep the exact clean Windows 11 environment and remaining support limitations documented. Windows 10 and ARM64 support are not being declared by this milestone.
 - When all milestone work and required checks pass, present the result for the user's approval before merging PR #5 into `master`. PR review approval does not gate development or testing on the milestone branch.
 
 ## Installed-build resource smoke check

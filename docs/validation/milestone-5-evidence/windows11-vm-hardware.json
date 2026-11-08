@@ -1,0 +1,21 @@
+{
+    "observedUtc":  "2026-11-08T10:46:33.6669778Z",
+    "os":  "Microsoft Windows 11 Home",
+    "version":  "10.0.26300",
+    "build":  "26300",
+    "computerName":  "DASHLET-TEST",
+    "model":  "VirtualBox",
+    "uuid":  "5C63DEA3-8A83-49C0-85EC-E40384BFC68B",
+    "memoryBytes":  4274917376,
+    "logicalProcessors":  3,
+    "tpmDevices":  [
+                       {
+                           "Name":  "Trusted Platform Module 2.0",
+                           "PNPDeviceID":  "ACPI\\MSFT0101\\2\u0026DABA3FF\u00260",
+                           "Status":  "OK"
+                       }
+                   ],
+    "secureBootRegistry":  1,
+    "hardwareBypassKeyPresent":  false,
+    "elevated":  false
+}
