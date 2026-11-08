@@ -1,0 +1,14 @@
+{
+  "status": "preflight-passed",
+  "startedUtc": "2026-11-08T01:41:42.4506984Z",
+  "os": "Microsoft Windows Server 2025 Datacenter",
+  "osVersion": "10.0.26100.0",
+  "image": "20261103.298.1",
+  "runtimeVersions": [
+    "156.0.4314.58"
+  ],
+  "commit": "7557807ac02fb0937017fb29ec8e6b79d11daa00",
+  "runUrl": "https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42435336326",
+  "scope": "Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test",
+  "checks": []
+}

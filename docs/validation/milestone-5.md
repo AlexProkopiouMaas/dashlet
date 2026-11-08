@@ -29,10 +29,19 @@ Raw results are in [milestone-5-evidence](milestone-5-evidence/). Lifecycle star
 
 The manual update instructions use `/UPDATE` to preserve startup registration. Full uninstall retains preferences when the optional application-data removal checkbox is left unchecked. Deleting user preferences was not tested.
 
+## Hosted runner attempt
+
+[Run 42435336326](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42435336326) tested head `671e927` through PR merge commit `7557807ac02fb0937017fb29ec8e6b79d11daa00` on Windows Server 2025 Datacenter image `20261103.298.1`, with WebView2 `156.0.4314.58` already present. Preflight, frontend test, Svelte diagnostics (zero errors/warnings), all 24 Rust tests, production frontend build and NSIS release build passed.
+
+The installed-release step **failed before invoking setup**: PowerShell's registry provider threw for an absent Dashlet value in an existing Run key. This is a harness failure, not evidence of an installer or startup defect. The retained artifact contains preflight evidence only; no hosted installation/UI/uninstallation check passed. Raw [preflight data](milestone-5-evidence/hosted-run-42435336326-preflight.json) and [failure log](milestone-5-evidence/hosted-run-42435336326-failure.log) are retained.
+
+[Issue #6](https://github.com/AlexProkopiouMaas/dashlet/issues/6) tracks the correction in `0ea1374`: registry reads return null for absent keys/values while other failures still surface. Read-only local regression checks cover an existing value, an absent value in an existing key and an absent key. They now run before compilation, and future runs retain the installer candidate for investigation. Hosted verification of the fix remains pending.
+
+Local workflow preparation also passed actionlint 1.7.12, PowerShell parsing, C# compilation, Node syntax, both local-execution refusal guards and dependency lock generation/audit (zero reported vulnerabilities). No installer script was allowed to execute against this PC.
+
 ## Remaining exit gates
 
-- The [opt-in hosted installer check](hosted-installer.md) has started for commit `671e927`: [run 42435336326](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42435336326). Its disposable Windows Server/WebView2-present fresh-profile preflight passed; final results are pending. Local parser/guard checks do not establish installer success. This can add fresh-profile/installed-UI evidence but does not replace clean Windows client or missing-runtime validation.
-  - Local preparation checks passed: actionlint 1.7.12, PowerShell parser, C# helper compilation, Node syntax, both local-execution refusal guards and dependency lock generation/audit (zero reported vulnerabilities). No installer script was allowed to execute against this PC.
+- Complete the [opt-in hosted installer check](hosted-installer.md) after the harness correction. A successful Windows Server/WebView2-present check would add fresh-profile/installed-UI evidence; it does not replace clean Windows client or missing-runtime validation.
 - Verify an actual sign-in starts hidden: the user will check at the next normal sign-in. The installed Settings version and enabled startup registration are confirmed; disabling through the UI was not independently observed. Direct `--autostart` launches are already covered. The user was not signed out, and the enabled choice will not be changed by the agent.
 - Installed-app UI automation attempt: Windows returned the installed `com.dashlet.app` entry but no targetable window. Launching it once returned `launched app did not expose a targetable window: com.dashlet.app`; a refreshed inventory was also empty. The process stayed responsive and single-instance. Subsequent user screenshot/registry evidence confirms the version and enabled startup state; UI disable and actual sign-in remain unverified.
 - Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.

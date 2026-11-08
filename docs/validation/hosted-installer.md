@@ -18,7 +18,7 @@ The UI check uses Playwright attached to the installed WebView2 through a tempor
 
 ## Starting a run
 
-Check the repository owner's GitHub Actions compute/storage allowances first. This private repository consumes the owner's included allowance, then may incur charges. The job has a 30-minute limit, uses no cache, and retains its small evidence artifact for one day. Do not enable it merely by pushing a commit.
+Check the repository owner's GitHub Actions compute/storage allowances first. This private repository consumes the owner's included allowance, then may incur charges. The job has a 30-minute limit, uses no cache, and retains the small installer candidate and evidence artifacts for one day. Do not enable it merely by pushing a commit.
 
 For a same-repository PR, apply the label **`validate-windows-installer`** after reviewing its code. The `pull_request: labeled` event runs the PR merge ref with read-only repository permissions and no persisted checkout credentials. Fork PRs are excluded. To test a later revision, remove and reapply the label. A merge conflict prevents the pull-request event from running.
 
@@ -26,6 +26,6 @@ Once the workflow exists on the default branch, **Actions → Isolated Windows i
 
 ## Evidence
 
-Download `windows-installer-<run-id>-<attempt>` before it expires. It contains `installer.json`, `ui.json` and app-only screenshots. Preserve successful results in `docs/validation/milestone-5-evidence` with the run URL and tested SHA, and update `PLAN.md` and the milestone validation report. A configured workflow or a locally parsed script is not a passed installer check. Failed runs retain partial evidence where available; do not silently treat a precondition failure as a test pass.
+Download `windows-installer-<run-id>-<attempt>` before it expires. It contains `installer.json`, `ui.json` and app-only screenshots when those stages run. Starting with the harness correction, `installer-candidate-<run-id>-<attempt>` also retains the unsigned setup executable after a successful build, even if a later test fails. Preserve successful results in `docs/validation/milestone-5-evidence` with the run URL and tested SHA, and update `PLAN.md` and the milestone validation report. A configured workflow or a locally parsed script is not a passed installer check. Failed runs retain partial evidence where available; do not silently treat a precondition failure or preflight-only artifact as a completed installation test.
 
 References: [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [runner image contents](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-Readme.md), [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [Playwright WebView2 connection](https://playwright.dev/docs/webview2).
