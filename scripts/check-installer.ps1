@@ -52,6 +52,7 @@ $report = [ordered]@{
     image = $env:ImageVersion; runtimeVersions = $runtimeVersions
     elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     commit = $env:GITHUB_SHA
+    installerSourceRun = $env:DASHLET_INSTALLER_SOURCE_RUN
     runUrl = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
     scope = 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test'
     checks = [Collections.Generic.List[string]]::new()

@@ -1,0 +1,21 @@
+{
+  "status": "failed",
+  "startedUtc": "2026-11-08T02:32:36.4070228Z",
+  "os": "Microsoft Windows Server 2025 Datacenter",
+  "osVersion": "10.0.26100.0",
+  "image": "20261103.298.1",
+  "runtimeVersions": [
+    "156.0.4314.58"
+  ],
+  "commit": "6428dd8ad152bb1551c08d31d7b2777f5c95a72a",
+  "runUrl": "https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42437945969",
+  "scope": "Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test",
+  "checks": [
+    "Fresh install, version, shortcut, startup off, no seeded preferences"
+  ],
+  "version": "0.1.0",
+  "installerSha256": "7630FCD0D6A32DFF5910EFE16A53869B2BAEB4B0C3B4993F9544FCD42F05EBCB",
+  "executableSha256": "C1D97F083BBD782867705F184E9C92160F2E66B78FF63EF7D0CC5A16EA3BE56F",
+  "error": "WebView2 CDP endpoint did not start",
+  "finishedUtc": "2026-11-08T02:33:11.3608969Z"
+}

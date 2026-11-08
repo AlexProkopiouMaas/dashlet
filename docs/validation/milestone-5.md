@@ -39,6 +39,16 @@ The installed-release step **failed before invoking setup**: PowerShell's regist
 
 Local workflow preparation also passed actionlint 1.7.12, PowerShell parsing, C# compilation, Node syntax, both local-execution refusal guards and dependency lock generation/audit (zero reported vulnerabilities). No installer script was allowed to execute against this PC.
 
+### Second attempt: installation passed, automation attachment failed
+
+[Run 42437945969](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42437945969) tested head `5c0d030` through merge commit `6428dd8ad152bb1551c08d31d7b2777f5c95a72a` on the same image/runtime. The new registry regressions, frontend/Rust checks and release build passed. **Fresh installation succeeded**: executable, version 0.1.0, shortcut, startup off and no seeded preferences were verified. The installer artifact is 1,706,088 bytes, SHA-256 `7630FCD0D6A32DFF5910EFE16A53869B2BAEB4B0C3B4993F9544FCD42F05EBCB`; it is a separately built hosted candidate, not the local candidate above.
+
+The run then timed out waiting for the CDP endpoint. Installed UI, hidden launch, single-instance and uninstall checks did not run. The artifact lacks launch-process diagnostics, so it does not establish whether the app's UI itself failed. Raw [installation evidence](milestone-5-evidence/hosted-run-42437945969-install.json) and [failure log](milestone-5-evidence/hosted-run-42437945969-failure.log) are retained.
+
+[Issue #7](https://github.com/AlexProkopiouMaas/dashlet/issues/7) tracks this. Microsoft's [Runtime 150 elevated-host hardening](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5645#issuecomment-4934355430) explains why the test's environment argument can be ignored on an elevated runner; this fits the symptoms but remains to be verified in Dashlet's run. Correction `0324414` configures the supported per-app HKLM policy only in the guarded disposable runner, cleans it before ordinary startup checks/on failure, and captures launch logs/process state. No production source or shared runtime was changed.
+
+A harness-only retry can reuse this retained candidate after checking the exact application tree and installer hash. The local read-only comparison confirms the original build and current application tree are both `7301e1451ac1f259895c99e4c7741ed7bfcd1642`; its recorded frontend/Rust and installer-build steps passed. Workflow lint, PowerShell parsing and refusal guards pass after these corrections. Policy behavior and the remaining installed-runtime checks still require the retry's results.
+
 ## Remaining exit gates
 
 - Complete the [opt-in hosted installer check](hosted-installer.md) after the harness correction. A successful Windows Server/WebView2-present check would add fresh-profile/installed-UI evidence; it does not replace clean Windows client or missing-runtime validation.
