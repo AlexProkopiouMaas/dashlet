@@ -22,10 +22,10 @@ $settingsDirectory = Join-Path $env:APPDATA 'com.dashlet.app'
 $settingsFile = Join-Path $settingsDirectory 'settings.json'
 $installedExe = Join-Path $installDirectory 'dashlet.exe'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Dashlet'
-$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Dashlet.lnk'
+. (Join-Path $PSScriptRoot 'installer-registry.ps1')
 function Get-StartupValue {
-    Get-ItemPropertyValue -LiteralPath $runKey -Name Dashlet -ErrorAction SilentlyContinue
+    Get-InstallerRegistryValue 'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run' 'Dashlet'
 }
 function Assert-That([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw $Message }
@@ -38,8 +38,8 @@ Assert-That (-not (Get-Process dashlet -ErrorAction SilentlyContinue)) 'Dashlet 
 Assert-That ([string]::IsNullOrEmpty((Get-StartupValue))) 'Dashlet startup registration already exists'
 $webviewGuid = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $runtimeVersions = @(
-    foreach ($baseKey in @('HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE')) {
-        $runtimeVersion = Get-ItemPropertyValue -LiteralPath "$baseKey\Microsoft\EdgeUpdate\Clients\$webviewGuid" -Name pv -ErrorAction SilentlyContinue
+    foreach ($baseKey in @('HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node', 'HKEY_LOCAL_MACHINE\SOFTWARE', 'HKEY_CURRENT_USER\SOFTWARE')) {
+        $runtimeVersion = Get-InstallerRegistryValue "$baseKey\Microsoft\EdgeUpdate\Clients\$webviewGuid" 'pv'
         if ($runtimeVersion -and $runtimeVersion -ne '0.0.0.0') { $runtimeVersion }
     }
 )
