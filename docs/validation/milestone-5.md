@@ -15,13 +15,14 @@ Windows 11 Home build 26300 already has WebView2. This is a fresh Dashlet instal
 | Check | Result |
 | --- | --- |
 | Install | Silent setup exited 0; installed under `%LOCALAPPDATA%\Dashlet`, registered version 0.1.0 and created a Start Menu shortcut. Existing settings hash was unchanged. |
-| Startup default | No Dashlet Run entry existed before testing or after the final reinstall. Startup remains off. |
+| Startup default | No Dashlet Run entry existed before testing or after the final reinstall. The user later enabled it intentionally for the next sign-in check. |
 | Hidden startup | `--autostart` launches remained hidden and responsive in saved popup, top and desktop modes. Fixed the initial implementation that could reveal a pinned panel during frontend bootstrap. |
 | Single instance | Second launch exited 0; one process remained, the same HWND became visible, tool-window=true and app-window=false. |
 | Upgrade | A **test-only 0.1.1 fixture**, changing version metadata only, installed over 0.1.0 with `/S /UPDATE`. Version registration advanced; settings hash and a seeded startup entry were retained. This fixture is not a published release. |
 | Uninstall | Exited 0, removed executable, uninstall registration and Start Menu shortcut. Settings hash remained unchanged. |
 | Startup ownership | Final hook retest preserved a seeded entry pointing to another executable and removed an entry pointing to the installed executable. Tauri's built-in cleanup removes the product-name value, so the hook captures/restores foreign registrations around that cleanup. |
 | Reinstall | Final candidate 0.1.0 reinstalled and started successfully; settings unchanged and startup off. |
+| Installed Settings | User supplied a screenshot showing v0.1.0 and the startup checkbox enabled. A read-only registry check confirms the installed executable with `--autostart` is registered under the current user's Run key. Startup is left enabled at the user's request for tomorrow's check. |
 
 Raw results are in [milestone-5-evidence](milestone-5-evidence/). Lifecycle startup entries were deliberately seeded; this does **not** verify the Settings checkbox's enable/disable IPC path.
 
@@ -29,7 +30,7 @@ The manual update instructions use `/UPDATE` to preserve startup registration. F
 
 ## Remaining exit gates
 
-- Verify the Settings version display and startup enable/disable checkbox in the installed app. Verify an actual sign-in starts hidden; direct `--autostart` launches are already covered. The user was not signed out.
+- Verify an actual sign-in starts hidden: the user will check at the next normal sign-in. The installed Settings version and enabled startup registration are confirmed; disabling through the UI was not independently observed. Direct `--autostart` launches are already covered. The user was not signed out, and the enabled choice will not be changed by the agent.
 - Installed-app UI automation attempt: Windows returned the installed `com.dashlet.app` entry but no targetable window. Launching it once returned `launched app did not expose a targetable window: com.dashlet.app`; a refreshed window inventory was also empty. The existing installed process stayed responsive and single-instance. This is an automation limitation, not evidence that the UI checkbox/version check passed. Manual confirmation remains requested.
 - Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.
 - Confirm supported Windows versions on clean environments. Current support docs conservatively name the tested Windows 11 x64 environment; Windows 10 and ARM64 remain unverified.
