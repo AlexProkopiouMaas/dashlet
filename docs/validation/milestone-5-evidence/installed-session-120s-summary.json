@@ -1,0 +1,19 @@
+﻿{
+    "Label":  "installed-session-120s",
+    "StartedUtc":  "2026-11-08T01:17:25.1479278Z",
+    "ExecutableSha256":  "74AA8F8B84EAAD934EDC8FF96ACFCEBD4B6DB79EF54AD48270510DF551DB5DEB",
+    "DurationSeconds":  120.7,
+    "LogicalProcessors":  20,
+    "Samples":  57,
+    "AverageCpuPercent":  0.0379,
+    "PeakCpuPercent":  0.8167,
+    "AverageWorkingSetMiB":  410.78,
+    "PeakWorkingSetMiB":  412.38,
+    "PrivateMiBChange":  -2.73,
+    "HandlesChange":  32,
+    "VisibleSamples":  2,
+    "HiddenSamples":  55,
+    "SteadyVisibleSamples":  2,
+    "SteadyHiddenSamples":  40,
+    "MaximumVisiblePanels":  1
+}

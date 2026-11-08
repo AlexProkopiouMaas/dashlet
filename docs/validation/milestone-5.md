@@ -35,4 +35,8 @@ The manual update instructions use `/UPDATE` to preserve startup registration. F
 - Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.
 - Confirm supported Windows versions on clean environments. Current support docs conservatively name the tested Windows 11 x64 environment; Windows 10 and ARM64 remain unverified.
 
-Milestone 4 resource evidence remains in [its report](milestone-4.md); it is not a new measurement of the packaging build. Milestone 5 remains incomplete and unmerged while its exit gates are open.
+## Installed-build resource smoke check
+
+A 120.7-second read-only sample of the installed packaging build (executable SHA-256 `74AA8F8B84EAAD934EDC8FF96ACFCEBD4B6DB79EF54AD48270510DF551DB5DEB`) recorded 0.0379% average total-machine CPU and 410.78 MiB average process-tree working set, with a 412.38 MiB peak. Private bytes changed -2.73 MiB and handles +32. Visibility changed during normal user activity: 2 visible samples and 55 hidden samples. This is a **mixed session smoke sample**, not a controlled visible or hidden benchmark and not proof of long-duration stability. Window state and startup preference were left unchanged by the measurement. Raw CSV/summary are in the evidence directory.
+
+Milestone 4's longer resource evidence remains in [its report](milestone-4.md). Milestone 5 remains incomplete and unmerged while its exit gates are open.
