@@ -23,6 +23,7 @@ Windows 11 Home build 26300 already has WebView2. This is a fresh Dashlet instal
 | Startup ownership | Final hook retest preserved a seeded entry pointing to another executable and removed an entry pointing to the installed executable. Tauri's built-in cleanup removes the product-name value, so the hook captures/restores foreign registrations around that cleanup. |
 | Reinstall | Final candidate 0.1.0 reinstalled and started successfully; settings unchanged and startup off. |
 | Installed Settings | User supplied a screenshot showing v0.1.0 and the startup checkbox enabled. A read-only registry check confirms the installed executable with `--autostart` is registered under the current user's Run key. Startup is left enabled at the user's request for tomorrow's check. |
+| WebView2 download | The exact bootstrapper URL embedded in the generated NSIS installer returned HTTP 200 and a 1,897,688-byte executable with a valid Microsoft Corporation Authenticode signature. The downloaded file was **not executed**. This proves current download/signature availability only, not installation on a machine missing the runtime. |
 
 Raw results are in [milestone-5-evidence](milestone-5-evidence/). Lifecycle startup entries were deliberately seeded; this does **not** verify the Settings checkbox's enable/disable IPC path.
 
@@ -30,7 +31,7 @@ The manual update instructions use `/UPDATE` to preserve startup registration. F
 
 ## Remaining exit gates
 
-- An [opt-in hosted installer check](hosted-installer.md) is prepared for a disposable Windows Server runner with WebView2 already present. No job has run yet. Local parser/guard checks do not establish installer success. This can add fresh-profile/installed-UI evidence but does not replace clean Windows client or missing-runtime validation.
+- The [opt-in hosted installer check](hosted-installer.md) has started for commit `671e927`: [run 42435336326](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42435336326). Its disposable Windows Server/WebView2-present fresh-profile preflight passed; final results are pending. Local parser/guard checks do not establish installer success. This can add fresh-profile/installed-UI evidence but does not replace clean Windows client or missing-runtime validation.
   - Local preparation checks passed: actionlint 1.7.12, PowerShell parser, C# helper compilation, Node syntax, both local-execution refusal guards and dependency lock generation/audit (zero reported vulnerabilities). No installer script was allowed to execute against this PC.
 - Verify an actual sign-in starts hidden: the user will check at the next normal sign-in. The installed Settings version and enabled startup registration are confirmed; disabling through the UI was not independently observed. Direct `--autostart` launches are already covered. The user was not signed out, and the enabled choice will not be changed by the agent.
 - Installed-app UI automation attempt: Windows returned the installed `com.dashlet.app` entry but no targetable window. Launching it once returned `launched app did not expose a targetable window: com.dashlet.app`; a refreshed inventory was also empty. The process stayed responsive and single-instance. Subsequent user screenshot/registry evidence confirms the version and enabled startup state; UI disable and actual sign-in remain unverified.
