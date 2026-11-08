@@ -10,7 +10,7 @@ Download [`Dashlet_0.1.0_x64-setup.exe` from the v0.1.0 release](https://github.
 
 Updates are manual: close Dashlet, download the newer installer, and run it with the `/UPDATE` argument, for example `Dashlet_0.1.1_x64-setup.exe /UPDATE`, then launch the updated app. This update mode preserves startup registration as well as preferences. Keep the existing application identifier (`com.dashlet.app`) across upgrades; preferences are stored separately under `%APPDATA%\com.dashlet.app` and are not part of the install directory.
 
-The application currently has no in-app updater. Release installers are not code-signed yet, so Windows SmartScreen may show a publisher warning.
+The v0.1.0 application has no in-app updater; one is on the roadmap. Release installers are not code-signed yet, so Windows SmartScreen may show a publisher warning.
 
 ## Start at sign-in
 

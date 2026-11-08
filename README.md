@@ -77,6 +77,7 @@ With the default Cargo target directory, the installer is written under `dashlet
 
 - Audio output selection and a per-app volume mixer.
 - Linux adapters and desktop integration after the Windows release.
+- In-app update checking and installation.
 - Possible later additions: network traffic, GPU/temperature monitoring and more themes.
 
 See [PLAN.md](PLAN.md) for milestone scope and progress. Screenshot generation and privacy notes are in [docs/images](docs/images/README.md).

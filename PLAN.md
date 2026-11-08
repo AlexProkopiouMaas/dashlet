@@ -203,7 +203,8 @@ Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `
 
 1. Audio output device selection and per-app volume mixer.
 2. Linux support using platform adapters; validate desktop/tray behavior per desktop environment.
-3. Optional later additions: network upload/download, GPU/temperature monitoring, and richer themes. These are proposals rather than confirmed requirements.
+3. In-app update checking and installation.
+4. Optional later additions: network upload/download, GPU/temperature monitoring, and richer themes. These are proposals rather than confirmed requirements.
 
 ## Sources checked
 
