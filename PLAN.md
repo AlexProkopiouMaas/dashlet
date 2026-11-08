@@ -179,6 +179,8 @@ Milestone 5 follow-up: the user confirmed that the installed candidate starts at
 
 Milestone integration rule: finish implementation and required validation on `milestone-5-packaging`, then present the completed result for the user's approval before merging into `master`. PR approval is not a prerequisite for continuing development. The public Windows 11 ISO has downloaded and its Microsoft SHA-256 matches. Portable QEMU tools and a provisional empty disk exist, but this build lacks TPM support; the user selected VirtualBox with virtual TPM and authorized its host software/drivers. Core-only installation is pending; Windows features remain unchanged. See [local VM validation](docs/validation/local-vm.md). Runtime-present and genuine runtime-absent clean-system tests remain incomplete.
 
+Milestone 5 validation update (2026-11-08): VirtualBox 7.2.22 core-only installation completed successfully (MSI exit 0); the Oracle signature and published installer SHA-256 matched. Created a separate `Dashlet-M5-Windows11` VM with 4 GB RAM, two CPUs, EFI, virtual TPM 2.0, Secure Boot, NAT and a sparse 64 GiB virtual disk. Existing VMs are untouched. No host Windows features changed. The unattended template's hardware-check bypass commands were removed before preparing the guest. The VM starts successfully; completed Windows installation and Dashlet validation remain pending. The corrected app builds locally (new installer hash recorded in the validation report). Hosted run 42469325392 passed source checks and release compilation but failed downloading NSIS tools with HTTP 504; the workflow now has three bounded build attempts. No passing runtime result is inferred from compilation.
+
 ## Roadmap
 
 1. Audio output device selection and per-app volume mixer.

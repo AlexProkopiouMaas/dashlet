@@ -14,6 +14,8 @@ By default, the job runs the project's frontend/Rust checks and builds the confi
 - Saving the position-lock preference, switching to Full, hidden `--autostart` for 15 seconds, and a second launch revealing the same native panel with skip-taskbar styles.
 - Preferences surviving restart and silent uninstall; removal of the executable, shortcut and uninstall registration.
 
+Run [42469325392](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42469325392), at application commit `5b16f3f`, passed the frontend checks and all 27 Rust tests and compiled the release executable. Bundling then failed while downloading Tauri's NSIS tool archive with HTTP 504. It produced no installer or installed-runtime evidence. The build step now allows up to three attempts within the same job, retaining its compiled output between attempts; a persistent failure still fails the job.
+
 The UI check uses Playwright attached to the installed WebView2 through a temporary local CDP port. It does not mock IPC. Runtime 150+ ignores environment-variable and HKCU browser-argument overrides for elevated hosts. The harness therefore uses the supported **HKLM per-app policy for `dashlet.exe`**, only after its disposable-runner guard. It refuses to overwrite an existing app policy, removes its entry before ordinary hidden-start tests and in failure cleanup, and never changes production app code or the user's PC. Startup, native window and UI checks still use the unmodified installed executable. Test dependencies live under `.github/installer-check`, separately from the application.
 
 ## Starting a run

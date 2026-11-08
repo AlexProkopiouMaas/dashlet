@@ -82,7 +82,17 @@ jobs:
       - name: Build release installer
         if: env.SOURCE_RUN_ID == ''
         working-directory: dashlet
-        run: npm run tauri build -- --bundles nsis -- --locked
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            # Tool downloads can fail after compilation; reuse this job's build
+            # output for bounded retries instead of losing the entire run.
+            npm run tauri build -- --bundles nsis -- --locked
+            $buildExit = $LASTEXITCODE
+            if ($buildExit -eq 0) { break }
+            if ($attempt -eq 3) { exit $buildExit }
+            Write-Host "Build/bundle attempt $attempt failed; retrying with the existing Cargo/tool cache."
+            Start-Sleep -Seconds 5
+          }
       - name: Retain installer for investigation
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

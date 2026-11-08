@@ -6,7 +6,9 @@ Status: in progress; PR #5 stays draft. The user has only this PC. No formatting
 
 From `dashlet/`, `npm test`, `npm run check` (zero errors/warnings), `npm run build`, and `cargo test --manifest-path src-tauri/Cargo.toml --lib` (24 tests) pass. The x64 per-user NSIS installer builds successfully in the ignored `src-tauri/target-m5` directory.
 
-Final 0.1.0 candidate: `Dashlet_0.1.0_x64-setup.exe`, 1,705,186 bytes. SHA-256: `1722897AD82ADDD641608D34F3C88594AA34052FF01BD9BC913FDD7EDD1F5569`. It is unsigned; no in-app updater is configured.
+Original installed 0.1.0 candidate: `Dashlet_0.1.0_x64-setup.exe`, 1,705,186 bytes. SHA-256: `1722897AD82ADDD641608D34F3C88594AA34052FF01BD9BC913FDD7EDD1F5569`. It is unsigned; no in-app updater is configured.
+
+The current-user startup correction at application commit `5b16f3f` built locally as a new 0.1.0 candidate: 1,702,380 bytes, SHA-256 `939DEEEA1E4C02196A8DDE639D2986FD13C71D872913063BF598782FEE97E840`. This build has not replaced the user's installed app and still requires installed-runtime verification. Hosted run [42469325392](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42469325392) passed source checks (27 Rust tests) and release compilation, then failed to download the NSIS tool archive (HTTP 504); no hosted installer/runtime result is claimed for that run.
 
 ## Existing-host runtime checks
 
