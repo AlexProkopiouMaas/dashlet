@@ -33,7 +33,11 @@ try {
   await expect(page.locator('.cpu strong')).toHaveText(/\d+\.\d+%/);
   const readSettings = () => page.evaluate(() => window.__TAURI_INTERNALS__.invoke('load_settings'));
   const defaults = await readSettings();
-  assert.deepEqual(defaults, {
+  // Native positioning may persist the initial tray location before this read.
+  // That timing must not make correct first-run defaults look like seeded data.
+  assert.ok(defaults.position === null || (Array.isArray(defaults.position) &&
+    defaults.position.length === 2 && defaults.position.every(Number.isSafeInteger)));
+  assert.deepEqual({ ...defaults, position: null }, {
     version: 2, sections: ['cpu', 'memory', 'drives', 'controls'], hidden: [],
     drives: [], all_drives: true, tint: '#2491ef', opacity: 95,
     mode: 'popup', locked: false, position: null, shortcut: 'Ctrl+Alt+D'

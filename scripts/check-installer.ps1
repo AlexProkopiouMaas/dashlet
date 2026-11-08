@@ -95,8 +95,19 @@ function Stop-OwnedApp {
         [void]$running.WaitForExit(10000)
     }
 }
+function Get-UserPreferences {
+    $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    $preferences = [ordered]@{}
+    foreach ($property in $settings.PSObject.Properties) {
+        # Popup positioning is recalculated for the current content/work area.
+        # Preserve every user choice, while allowing that generated coordinate.
+        if ($property.Name -ne 'position') { $preferences[$property.Name] = $property.Value }
+    }
+    $preferences | ConvertTo-Json -Depth 8 -Compress
+}
 $browserPolicy = $null
 $browserPolicyConfigured = $false
+$browserEnvironmentConfigured = $false
 $launchedProcess = $null
 try {
     Assert-That (-not [string]::IsNullOrEmpty($Installer)) 'Installer path is required'
@@ -119,13 +130,18 @@ try {
     # disposable runner. Never change app code or downgrade the runtime for tests.
     Assert-That (-not (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue)) 'CDP port is already in use'
     Assert-That ($report.elevated -or $localVm) 'The hosted automation policy requires the elevated disposable runner'
-    $policyHive = if ($report.elevated) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-    $browserPolicy = $policyHive.CreateSubKey('SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments')
-    Assert-That (-not ($browserPolicy.GetValueNames() -contains 'dashlet.exe')) 'Refusing to overwrite a pre-existing Dashlet browser policy'
-    $browserPolicy.SetValue('dashlet.exe', '--remote-debugging-port=9222', [Microsoft.Win32.RegistryValueKind]::String)
-    $browserPolicyConfigured = $true
-    $report.automationPolicy = 'Temporary AdditionalBrowserArguments for dashlet.exe; removed before hidden-start checks and in failure cleanup'
-    $report.automationPolicyHive = $(if ($report.elevated) { 'HKLM' } else { 'HKCU' })
+    if ($report.elevated) {
+        $browserPolicy = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments')
+        Assert-That (-not ($browserPolicy.GetValueNames() -contains 'dashlet.exe')) 'Refusing to overwrite a pre-existing Dashlet browser policy'
+        $browserPolicy.SetValue('dashlet.exe', '--remote-debugging-port=9222', [Microsoft.Win32.RegistryValueKind]::String)
+        $browserPolicyConfigured = $true
+        $report.automationPolicy = 'Temporary HKLM AdditionalBrowserArguments for dashlet.exe'
+    } else {
+        Assert-That ([string]::IsNullOrEmpty($env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS)) 'Refusing to replace existing WebView2 browser arguments'
+        $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
+        $browserEnvironmentConfigured = $true
+        $report.automationPolicy = 'Process-only WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for non-elevated guest'
+    }
     $env:DASHLET_REPORT_DIRECTORY = $reportRoot
     $env:DASHLET_INSTALLED_EXE = $installedExe
     $env:DASHLET_EXPECTED_VERSION = $config.version
@@ -138,11 +154,19 @@ try {
     Assert-That ($LASTEXITCODE -eq 0) 'Installed UI check failed; see ui.json'
     $report.checks.Add('First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view')
     $settingsHash = (Get-FileHash -LiteralPath $settingsFile).Hash
+    $preferencesBeforeRestart = Get-UserPreferences
+    $report.settingsBeforeRestart = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
     Stop-OwnedApp
-    $browserPolicy.DeleteValue('dashlet.exe', $false)
-    $browserPolicyConfigured = $false
-    $browserPolicy.Dispose()
-    $browserPolicy = $null
+    if ($browserPolicy) {
+        $browserPolicy.DeleteValue('dashlet.exe', $false)
+        $browserPolicyConfigured = $false
+        $browserPolicy.Dispose()
+        $browserPolicy = $null
+    }
+    if ($browserEnvironmentConfigured) {
+        Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+        $browserEnvironmentConfigured = $false
+    }
     $report.automationPolicyRemovedBeforeStartupChecks = $true
 
     $background = Start-Process -FilePath $installedExe -ArgumentList '--autostart' -WindowStyle Hidden -PassThru
@@ -166,7 +190,10 @@ try {
     Assert-That ($panel.Handle -eq $hiddenPanel.Handle -and $panel.ToolWindow -and -not $panel.AppWindow) 'Panel identity or skip-taskbar styles incorrect'
     $report.checks.Add('Single instance revealed same HWND with tool-window styles')
     Stop-OwnedApp
-    Assert-That ((Get-FileHash -LiteralPath $settingsFile).Hash -eq $settingsHash) 'Preferences changed across restart'
+    $report.settingsAfterRestart = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
+    Assert-That ((Get-UserPreferences) -eq $preferencesBeforeRestart) 'User preferences changed across restart'
+    $report.checks.Add('All user preferences survived restart; generated popup coordinates may re-anchor')
+    $settingsHash = (Get-FileHash -LiteralPath $settingsFile).Hash
     Invoke-Installer (Join-Path $installDirectory 'uninstall.exe') @('/S')
     Wait-For { -not (Test-Path -LiteralPath $installedExe) -and -not (Test-Path -LiteralPath $uninstallKey) -and -not (Test-Path -LiteralPath $shortcut) } 'Uninstall did not finish cleanup'
     Assert-That (-not (Test-Path -LiteralPath $uninstallKey)) 'Uninstall registration remains'
@@ -201,6 +228,7 @@ try {
             if ($browserPolicyConfigured) { $browserPolicy.DeleteValue('dashlet.exe', $false) }
             $browserPolicy.Dispose()
         }
+        if ($browserEnvironmentConfigured) { Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS }
         $report.finishedUtc = [DateTime]::UtcNow.ToString('o')
         $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
     }
