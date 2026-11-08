@@ -4,6 +4,7 @@ node_modules
 /.svelte-kit
 /package
 /src-tauri/icon-staging
+/src-tauri/target-m5
 .env
 .env.*
 !.env.example

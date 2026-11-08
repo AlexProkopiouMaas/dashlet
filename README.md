@@ -3,3 +3,5 @@
 # Dashlet
 
 Created in [T3 Code](https://t3.codes).
+
+Windows install, update, startup, and uninstall guidance: [docs/release/windows.md](docs/release/windows.md).
