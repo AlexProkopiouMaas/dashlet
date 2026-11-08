@@ -1,14 +1,27 @@
 param(
     [switch]$Preflight,
     [string]$Installer,
+    [string]$VirtualBoxUuid,
     [Parameter(Mandatory=$true)][string]$ReportDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 # The test installs/uninstalls Dashlet and changes startup in the test profile.
-# Refuse local/self-hosted machines before creating anything or invoking setup.
-if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+# Refuse ordinary local/self-hosted machines before creating anything or setup.
+# A local VM requires both an explicit UUID and matching guest hardware identity.
+$localVm = -not [string]::IsNullOrEmpty($VirtualBoxUuid)
+if ($localVm) {
+    $hardware = Get-CimInstance Win32_ComputerSystem
+    $product = Get-CimInstance Win32_ComputerSystemProduct
+    if ($VirtualBoxUuid -notmatch '^[0-9a-fA-F-]{36}$' -or
+        $hardware.Model -ne 'VirtualBox' -or $env:COMPUTERNAME -ne 'DASHLET-TEST' -or
+        $product.UUID -ne $VirtualBoxUuid -or $env:DASHLET_ISOLATED_INSTALLER_TEST -ne '1') {
+        throw 'Disposable VirtualBox guest identity does not match; refusing local installer test'
+    }
+    $env:DASHLET_DISPOSABLE_VBOX_UUID = $VirtualBoxUuid
+    $env:RUNNER_TEMP = $env:TEMP
+} elseif ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:RUNNER_OS -ne 'Windows' -or $env:DASHLET_ISOLATED_INSTALLER_TEST -ne '1') {
     throw 'Only run on a disposable GitHub-hosted Windows runner'
 }
@@ -49,12 +62,13 @@ $report = [ordered]@{
     status = 'preflight-passed'; startedUtc = [DateTime]::UtcNow.ToString('o')
     os = (Get-CimInstance Win32_OperatingSystem).Caption
     osVersion = [Environment]::OSVersion.Version.ToString()
-    image = $env:ImageVersion; runtimeVersions = $runtimeVersions
+    image = $(if ($localVm) { 'Local VirtualBox Windows client' } else { $env:ImageVersion }); runtimeVersions = $runtimeVersions
     elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    commit = $env:GITHUB_SHA
+    commit = $(if ($localVm) { $env:DASHLET_TEST_COMMIT } else { $env:GITHUB_SHA })
     installerSourceRun = $env:DASHLET_INSTALLER_SOURCE_RUN
-    runUrl = "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
-    scope = 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test'
+    runUrl = $(if ($localVm) { $null } else { "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" })
+    scope = $(if ($localVm) { 'Disposable local Windows client VirtualBox guest, fresh Dashlet profile, WebView2 present; not a missing-runtime or real sign-in test' } else { 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test' })
+    virtualBoxUuid = $(if ($localVm) { $VirtualBoxUuid } else { $null })
     checks = [Collections.Generic.List[string]]::new()
 }
 $reportFile = Join-Path $reportRoot 'installer.json'
@@ -104,12 +118,14 @@ try {
     # Use Microsoft's supported HKLM policy, scoped to dashlet.exe, only in this
     # disposable runner. Never change app code or downgrade the runtime for tests.
     Assert-That (-not (Get-NetTCPConnection -LocalPort 9222 -State Listen -ErrorAction SilentlyContinue)) 'CDP port is already in use'
-    Assert-That $report.elevated 'The hosted automation policy requires the elevated disposable runner'
-    $browserPolicy = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments')
+    Assert-That ($report.elevated -or $localVm) 'The hosted automation policy requires the elevated disposable runner'
+    $policyHive = if ($report.elevated) { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
+    $browserPolicy = $policyHive.CreateSubKey('SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments')
     Assert-That (-not ($browserPolicy.GetValueNames() -contains 'dashlet.exe')) 'Refusing to overwrite a pre-existing Dashlet browser policy'
     $browserPolicy.SetValue('dashlet.exe', '--remote-debugging-port=9222', [Microsoft.Win32.RegistryValueKind]::String)
     $browserPolicyConfigured = $true
-    $report.automationPolicy = 'Temporary HKLM AdditionalBrowserArguments for dashlet.exe; removed before hidden-start checks and in failure cleanup'
+    $report.automationPolicy = 'Temporary AdditionalBrowserArguments for dashlet.exe; removed before hidden-start checks and in failure cleanup'
+    $report.automationPolicyHive = $(if ($report.elevated) { 'HKLM' } else { 'HKCU' })
     $env:DASHLET_REPORT_DIRECTORY = $reportRoot
     $env:DASHLET_INSTALLED_EXE = $installedExe
     $env:DASHLET_EXPECTED_VERSION = $config.version

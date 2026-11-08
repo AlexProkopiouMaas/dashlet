@@ -4,9 +4,19 @@ import { spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' ||
-    process.env.DASHLET_ISOLATED_INSTALLER_TEST !== '1' || process.platform !== 'win32') {
-  throw new Error('Only run on a disposable GitHub-hosted Windows runner');
+const hosted = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted';
+let localVm = false;
+if (process.env.DASHLET_DISPOSABLE_VBOX_UUID && process.platform === 'win32') {
+  const identity = spawnSync('powershell.exe', ['-NoProfile', '-Command',
+    '@{model=(Get-CimInstance Win32_ComputerSystem).Model; uuid=(Get-CimInstance Win32_ComputerSystemProduct).UUID} | ConvertTo-Json -Compress'],
+    { encoding: 'utf8' });
+  assert.equal(identity.status, 0, identity.stderr);
+  const hardware = JSON.parse(identity.stdout);
+  localVm = hardware.model === 'VirtualBox' && process.env.COMPUTERNAME === 'DASHLET-TEST' &&
+    hardware.uuid.toLowerCase() === process.env.DASHLET_DISPOSABLE_VBOX_UUID.toLowerCase();
+}
+if ((!hosted && !localVm) || process.env.DASHLET_ISOLATED_INSTALLER_TEST !== '1' || process.platform !== 'win32') {
+  throw new Error('Only run on a disposable GitHub-hosted Windows runner or identity-verified VirtualBox guest');
 }
 const { chromium, expect } = await import('@playwright/test');
 const reportDirectory = process.env.DASHLET_REPORT_DIRECTORY;
