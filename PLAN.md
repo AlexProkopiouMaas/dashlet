@@ -177,6 +177,8 @@ Progress (2026-11-08):
 
 Milestone 5 follow-up: the user confirmed that the installed candidate starts at actual sign-in. The third hosted run (`42439746264`) successfully attached to WebView2 and verified first-run defaults, then found no current-user registration after the startup toggle. Issue #8 tracks the plugin's elevated Dynamic scope. Replaced that IPC bridge with an explicit CurrentUser adapter and ownership-safe removal; 27 Rust tests, the frontend test, Svelte check (zero diagnostics) and frontend build pass locally. Hosted validation of the corrected application remains pending. The user authorized a disposable local software VM for clean/runtime-absent tests; Microsoft evaluation registration/media are still needed. No host formatting or Windows-feature changes are involved.
 
+Milestone integration rule: finish implementation and required validation on `milestone-5-packaging`, then present the completed result for the user's approval before merging into `master`. PR approval is not a prerequisite for continuing development. The public Windows 11 ISO has downloaded and its Microsoft SHA-256 matches. Portable QEMU tools and a provisional empty disk exist, but this build lacks TPM support; the user selected VirtualBox with virtual TPM and authorized its host software/drivers. Core-only installation is pending; Windows features remain unchanged. See [local VM validation](docs/validation/local-vm.md). Runtime-present and genuine runtime-absent clean-system tests remain incomplete.
+
 ## Roadmap
 
 1. Audio output device selection and per-app volume mixer.

@@ -55,15 +55,15 @@ A harness-only retry can reuse this retained candidate after checking the exact 
 
 [Issue #8](https://github.com/AlexProkopiouMaas/dashlet/issues/8) records the underlying scope problem: the plugin uses `auto-launch`'s default Dynamic mode, which tries HKLM first when elevated. The Windows IPC adapter now explicitly uses CurrentUser mode, quotes the executable path, and restricts disable to its owned HKCU entry. Legacy owned commands are recognized; foreign registrations are preserved. Local tests pass: 27 Rust tests, frontend test, Svelte check (zero diagnostics), production build and script syntax. The hosted UI check now verifies that HKLM is unchanged across startup toggles. A fresh build/runtime run is required because the application sources changed.
 
-The user confirmed actual sign-in startup works for the currently installed candidate. This is user-observed evidence for that installed build; it does not claim runtime verification of the newly corrected source. The user also authorized a disposable software VM (no host formatting or feature changes). Evaluation registration/media remain pending.
+The user confirmed actual sign-in startup works for the currently installed candidate. This is user-observed evidence for that installed build; it does not claim runtime verification of the newly corrected source. The user authorized a disposable VM and chose a standard public Windows 11 ISO without evaluation registration. That image is downloaded and its published SHA-256 matches. After discovering that portable QEMU lacks TPM support, the user selected VirtualBox and authorized its host software/drivers. [VM setup](local-vm.md) and clean-guest validation remain incomplete. No host formatting or Windows-feature changes were performed.
 
 ## Remaining exit gates
 
 - Complete the [opt-in hosted installer check](hosted-installer.md) after the harness correction. A successful Windows Server/WebView2-present check would add fresh-profile/installed-UI evidence; it does not replace clean Windows client or missing-runtime validation.
 - The installed candidate's actual sign-in launch is confirmed by the user. Verify the corrected application's startup/lifecycle behavior; the user's enabled startup choice remains untouched on this PC.
-- Installed-app UI automation attempt: Windows returned the installed `com.dashlet.app` entry but no targetable window. Launching it once returned `launched app did not expose a targetable window: com.dashlet.app`; a refreshed inventory was also empty. The process stayed responsive and single-instance. Subsequent user screenshot/registry evidence confirms the version and enabled startup state; UI disable and actual sign-in remain unverified.
-- Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.
-- Confirm supported Windows versions on clean environments. Current support docs conservatively name the tested Windows 11 x64 environment; Windows 10 and ARM64 remain unverified.
+- Finish clean Windows 11 setup and runtime-present installation checks, then obtain genuine runtime-absent/bootstrapper evidence. The downloaded image includes WebView2, so that download alone cannot close the absent-runtime gate. Do not alter the user's shared runtime to simulate absence.
+- Record the exact clean Windows 11 environment and remaining support limitations. Windows 10 and ARM64 support are not being declared by this milestone.
+- When all milestone work and required checks pass, present the result for the user's approval before merging PR #5 into `master`. PR review approval does not gate development or testing on the milestone branch.
 
 ## Installed-build resource smoke check
 
