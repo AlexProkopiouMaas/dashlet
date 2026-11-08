@@ -1,0 +1,84 @@
+{
+  "status": "passed",
+  "startedUtc": "2026-11-08T10:55:33.9110070Z",
+  "os": "Microsoft Windows Server 2025 Datacenter",
+  "osVersion": "10.0.26100.0",
+  "image": "20261103.298.1",
+  "runtimeVersions": [
+    "156.0.4314.58"
+  ],
+  "elevated": true,
+  "commit": "ba599aa5e9aa306b6bbf31df054c1c65ecd9a8b9",
+  "installerSourceRun": "42471627626",
+  "runUrl": "https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42473428756",
+  "scope": "Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test",
+  "virtualBoxUuid": null,
+  "checks": [
+    "Fresh install, version, shortcut, startup off, no seeded preferences",
+    "First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view",
+    "Direct --autostart stayed hidden for 15 seconds; actual sign-in not tested",
+    "Single instance revealed same HWND with tool-window styles",
+    "All user preferences survived restart; generated popup coordinates may re-anchor",
+    "Uninstall removed executable, registration and shortcut; retained preferences"
+  ],
+  "version": "0.1.0",
+  "installerSha256": "0E0819A9ABAB9D3B14418B538121776D489392734407886ED286E35E43E7A571",
+  "executableSha256": "45D4B4C4E92D65A80DF0443B9C85016E978B6AB6FD0FEB5ADC9A32931EE5F9DF",
+  "automationPolicy": "Temporary HKLM AdditionalBrowserArguments for dashlet.exe",
+  "settingsBeforeRestart": {
+    "version": 2,
+    "sections": [
+      "cpu",
+      "memory",
+      "drives",
+      "controls"
+    ],
+    "hidden": [],
+    "drives": [],
+    "all_drives": true,
+    "tint": "#2491ef",
+    "opacity": 95,
+    "mode": "popup",
+    "locked": true,
+    "position": [
+      677,
+      0
+    ],
+    "shortcut": "Ctrl+Alt+D"
+  },
+  "automationPolicyRemovedBeforeStartupChecks": true,
+  "hiddenPanel": {
+    "Handle": "131684",
+    "Visible": false,
+    "ToolWindow": false,
+    "AppWindow": true
+  },
+  "revealedPanel": {
+    "Handle": "131684",
+    "Visible": true,
+    "ToolWindow": true,
+    "AppWindow": false
+  },
+  "settingsAfterRestart": {
+    "version": 2,
+    "sections": [
+      "cpu",
+      "memory",
+      "drives",
+      "controls"
+    ],
+    "hidden": [],
+    "drives": [],
+    "all_drives": true,
+    "tint": "#2491ef",
+    "opacity": 95,
+    "mode": "popup",
+    "locked": true,
+    "position": [
+      646,
+      459
+    ],
+    "shortcut": "Ctrl+Alt+D"
+  },
+  "finishedUtc": "2026-11-08T10:56:00.6606427Z"
+}

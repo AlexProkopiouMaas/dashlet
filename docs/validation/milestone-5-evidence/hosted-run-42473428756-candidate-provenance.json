@@ -1,0 +1,9 @@
+{
+  "sourceRunUrl": "https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42471627626",
+  "sourceAttempt": 1,
+  "buildCommit": "53139f7aa445b0ad593b3977d9a22c98d734fa85",
+  "applicationTree": "c1aaa2b203d1476831becd1f3f329b3af34e62ce",
+  "currentCommit": "ba599aa5e9aa306b6bbf31df054c1c65ecd9a8b9",
+  "installerSha256": "0E0819A9ABAB9D3B14418B538121776D489392734407886ED286E35E43E7A571",
+  "sourceChecks": "Frontend/Rust checks and release build passed on source run"
+}
