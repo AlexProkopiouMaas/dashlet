@@ -1,0 +1,31 @@
+﻿{
+    "status":  "passed",
+    "startedUtc":  "2026-11-08T13:51:19.3523022Z",
+    "vmUuid":  "5B0BDEE1-258D-49EA-BF7F-0DAF00B9B3C3",
+    "snapshotUuid":  "eb18dd19-b901-49b1-bb8f-a51d66d27bfd",
+    "sourceCommit":  "958820743efea12858ca4f9182a145369253e4f0",
+    "scope":  "Snapshot-protected Dashlet-M5-Windows10 disposable clone; bootstrapper test only, not Windows 10 support certification",
+    "runtimeRemovalAttempted":  false,
+    "installerHarnessStarted":  true,
+    "appInstallerAttempted":  true,
+    "appInstallerExitCode":  0,
+    "runtimeBefore":  {
+                          "observedUtc":  "2026-11-08T13:51:25.4127163Z",
+                          "api":  "GetAvailableCoreWebView2BrowserVersionString",
+                          "hresult":  -2147024894,
+                          "version":  null,
+                          "available":  false,
+                          "loaderSha256":  "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+                      },
+    "runtimeAfterRemoval":  {
+                                "observedUtc":  "2026-11-08T13:51:25.4588325Z",
+                                "api":  "GetAvailableCoreWebView2BrowserVersionString",
+                                "hresult":  -2147024894,
+                                "version":  null,
+                                "available":  false,
+                                "loaderSha256":  "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+                            },
+    "bootstrapperEndpointStatus":  200,
+    "bootstrapperEndpointUri":  "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/068be74d-a831-494f-8f57-c173756d5a33/MicrosoftEdgeWebview2Setup.exe",
+    "finishedUtc":  "2026-11-08T13:58:24.4904076Z"
+}

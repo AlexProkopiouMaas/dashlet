@@ -86,15 +86,23 @@ $report = [ordered]@{
     virtualBoxUuid = $(if ($localVm) { $VirtualBoxUuid } else { $null })
     expectedRuntimeState = $(if ($ExpectMissingRuntime) { 'absent' } else { 'present' })
     runtimeProbeBefore = $runtimeProbeBefore
+    setupDescendants = @()
+    setupStartedUtc = $null
+    setupExitCode = $null
+    installerAttempted = $false
     checks = [Collections.Generic.List[string]]::new()
 }
 $reportFile = Join-Path $reportRoot 'installer.json'
 $report | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportFile -Encoding utf8
 if ($Preflight) { return }
 
-function Invoke-Installer([string]$Executable, [string[]]$Arguments) {
+function Invoke-Installer([string]$Executable, [string[]]$Arguments, [switch]$ObserveBootstrapper) {
+    if ($ObserveBootstrapper) {
+        $report.installerAttempted = $true
+        $report.setupStartedUtc = [DateTime]::UtcNow.ToString('o')
+    }
     $setup = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
-    if ($ExpectMissingRuntime -and $Executable -eq $Installer) {
+    if ($ObserveBootstrapper) {
         $deadline = [DateTime]::UtcNow.AddMinutes(5)
         $descendants = [Collections.Generic.HashSet[uint32]]::new()
         [void]$descendants.Add([uint32]$setup.Id)
@@ -116,6 +124,7 @@ function Invoke-Installer([string]$Executable, [string[]]$Arguments) {
         }
         $report.setupDescendants = @($observed.Values)
     } elseif (-not $setup.WaitForExit(120000)) { throw 'Setup did not finish within two minutes' }
+    if ($ObserveBootstrapper) { $report.setupExitCode = $setup.ExitCode }
     Assert-That ($setup.ExitCode -eq 0) "Setup returned $($setup.ExitCode)"
 }
 function Wait-For([scriptblock]$Condition, [string]$Message) {
@@ -154,7 +163,7 @@ try {
     $report.version = $config.version
     $report.installerSha256 = (Get-FileHash -LiteralPath $candidate.FullName -Algorithm SHA256).Hash
     Add-Type -Path (Join-Path $PSScriptRoot 'installer-windows.cs')
-    Invoke-Installer $candidate.FullName @('/S')
+    Invoke-Installer $candidate.FullName @('/S') -ObserveBootstrapper:$ExpectMissingRuntime
     if ($ExpectMissingRuntime) {
         # A successful setup exit alone is insufficient: discover the runtime
         # through Microsoft's loader, then exercise the real installed UI below.
