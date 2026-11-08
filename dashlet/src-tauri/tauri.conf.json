@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "dashlet",
+  "productName": "Dashlet",
   "version": "0.1.0",
   "identifier": "com.dashlet.app",
   "build": {
@@ -31,13 +31,27 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "category": "Utility",
+    "shortDescription": "A customizable Windows system dashboard",
+    "longDescription": "Dashlet shows CPU, memory, disk, audio, media, and recycle bin status in a customizable desktop panel.",
+    "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "./windows/hooks.nsh",
+        "displayLanguageSelector": false
+      }
+    }
   }
 }

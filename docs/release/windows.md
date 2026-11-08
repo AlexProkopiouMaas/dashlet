@@ -1,0 +1,27 @@
+# Dashlet for Windows
+
+## Supported environment
+
+The current release target is 64-bit Windows 11. Native checks have been performed on Windows 11 Home, build 26300; this does not establish a minimum supported Windows 11 build. Windows 10 and ARM64 are not yet declared supported. Dashlet requires the Microsoft Edge WebView2 Runtime. The NSIS installer silently downloads and installs the WebView2 bootstrapper when the runtime is missing, so an internet connection may be required during installation.
+
+## Install and update
+
+Download the latest `Dashlet_<version>_x64-setup.exe` from the project's GitHub Releases page and run it. The installer is per-user and does not require administrator privileges. Follow the Start Menu shortcut or use the system tray icon to show Dashlet.
+
+Updates are manual: close Dashlet, download the newer installer, and run it with the `/UPDATE` argument, for example `Dashlet_0.1.1_x64-setup.exe /UPDATE`, then launch the updated app. This update mode preserves startup registration as well as preferences. Keep the existing application identifier (`com.dashlet.app`) across upgrades; preferences are stored separately under `%APPDATA%\com.dashlet.app` and are not part of the install directory.
+
+The application currently has no in-app updater. Release installers are not code-signed yet, so Windows SmartScreen may show a publisher warning.
+
+## Start at sign-in
+
+Start-at-sign-in is optional and off by default. Change **Settings → Startup → Start Dashlet when I sign in** to register or remove the current user's startup entry. When launched by that entry, Dashlet starts in the tray without opening the panel. Opening another Dashlet instance focuses the existing instance.
+
+Uninstall removes the startup entry when it points to that installation. The update path preserves it. A registration pointing to another installation or developer build is left alone.
+
+## Uninstall and settings
+
+Uninstall Dashlet from **Windows Settings → Apps → Installed apps**. Leave the optional application-data removal checkbox unchecked to preserve preferences in `%APPDATA%\com.dashlet.app` for a later reinstall. Selecting that checkbox removes preferences as well. Updates preserve the separate preferences directory.
+
+## Release validation limitations
+
+The installer builds as a 64-bit NSIS setup executable. Install, upgrade, uninstall and direct hidden-startup checks passed on the existing development PC, and the user confirmed startup after actual sign-in for that installed candidate. A clean Windows 11 Home build 26300.9457 guest also passed the complete runtime-present install/UI/startup/single-instance/uninstall lifecycle with the latest startup correction; see the [validation report](../validation/milestone-5.md). Installation when WebView2 is missing remains untested. The hosted Windows Server retry is supplementary evidence. Milestone 5 is not yet declared complete or approved for integration.

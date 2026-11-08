@@ -1,0 +1,16 @@
+﻿installer	Exercise installed release	﻿2026-11-08T02:00:04.3099990Z ##[group]Run $installers = @(Get-ChildItem "$env:CARGO_TARGET_DIR/release/bundle/nsis/Dashlet_*_x64-setup.exe")
+installer	Exercise installed release	2026-11-08T02:00:04.3108249Z ^[[36;1m$installers = @(Get-ChildItem "$env:CARGO_TARGET_DIR/release/bundle/nsis/Dashlet_*_x64-setup.exe")^[[0m
+installer	Exercise installed release	2026-11-08T02:00:04.3109225Z ^[[36;1mif ($installers.Count -ne 1) { throw 'Expected exactly one installer' }^[[0m
+installer	Exercise installed release	2026-11-08T02:00:04.3110467Z ^[[36;1m./scripts/check-installer.ps1 -Installer $installers[0].FullName -ReportDirectory "$env:RUNNER_TEMP/dashlet-report"^[[0m
+installer	Exercise installed release	2026-11-08T02:00:04.3655101Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+installer	Exercise installed release	2026-11-08T02:00:04.3655804Z env:
+installer	Exercise installed release	2026-11-08T02:00:04.3656206Z   DASHLET_ISOLATED_INSTALLER_TEST: 1
+installer	Exercise installed release	2026-11-08T02:00:04.3656732Z   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+installer	Exercise installed release	2026-11-08T02:00:04.3657106Z   CARGO_TARGET_DIR: D:\a\_temp\dashlet-target
+installer	Exercise installed release	2026-11-08T02:00:04.3657470Z ##[endgroup]
+installer	Exercise installed release	2026-11-08T02:00:05.6539888Z ^[[31;1mGet-ItemPropertyValue: ^[[0mD:\a\dashlet\dashlet\scripts\check-installer.ps1:28^[[0m
+installer	Exercise installed release	2026-11-08T02:00:05.6541388Z ^[[31;1m^[[0m^[[36;1mLine |^[[0m
+installer	Exercise installed release	2026-11-08T02:00:05.6542758Z ^[[31;1m^[[0m^[[36;1m^[[36;1m  28 | ^[[0m     ^[[36;1mGet-ItemPropertyValue -LiteralPath $runKey -Name Dashlet -ErrorAc^[[0m …^[[0m
+installer	Exercise installed release	2026-11-08T02:00:05.6544711Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m     | ^[[31;1m     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^[[0m
+installer	Exercise installed release	2026-11-08T02:00:05.6547277Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m^[[31;1m^[[31;1m^[[36;1m     | ^[[31;1mProperty Dashlet does not exist at path HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run.^[[0m
+installer	Exercise installed release	2026-11-08T02:00:05.7160976Z ##[error]Process completed with exit code 1.

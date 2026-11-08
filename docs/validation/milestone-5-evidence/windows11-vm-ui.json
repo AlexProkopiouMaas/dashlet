@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "nativeIpc": true,
+  "firstRunDefaults": {
+    "version": 2,
+    "sections": [
+      "cpu",
+      "memory",
+      "drives",
+      "controls"
+    ],
+    "hidden": [],
+    "drives": [],
+    "all_drives": true,
+    "tint": "#2491ef",
+    "opacity": 95,
+    "mode": "popup",
+    "locked": false,
+    "position": [
+      646,
+      435
+    ],
+    "shortcut": "Ctrl+Alt+D"
+  },
+  "machineStartupBefore": null,
+  "currentUserStartupAfterEnable": "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    Dashlet    REG_SZ    \"C:\\Users\\dashlettest\\AppData\\Local\\Dashlet\\dashlet.exe\" --autostart\r\n\r\n",
+  "machineStartupAfterEnable": null,
+  "startupEnabledViaUi": true,
+  "startupDisabledViaUi": true
+}

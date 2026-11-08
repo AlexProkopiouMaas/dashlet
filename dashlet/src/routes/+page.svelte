@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
+  import { getVersion } from '@tauri-apps/api/app';
   import { onMount } from 'svelte';
   import { isDriveVisible } from '$lib/drive-selection';
 
@@ -18,6 +19,9 @@
   let shortcutDraft = $state('Ctrl+Alt+D');
   let shortcutMessage = $state('');
   let shortcutBusy = $state(false);
+  let startAtLogin = $state(false);
+  let startAtLoginBusy = $state(false);
+  let appVersion = $state('');
   let emptyConfirmOpen = $state(false);
   let emptyConfirmCount = $state(0);
   let cancelEmptyButton = $state<HTMLButtonElement>();
@@ -70,6 +74,14 @@
     try{await invoke('save_settings',{settings,retryShortcut:true});shortcutMessage=settings.shortcut?'Shortcut saved':'Shortcut disabled';}
     catch(cause){settings.shortcut=previous;shortcutMessage=String(cause);}
     finally{shortcutBusy=false;}
+  }
+  async function setStartAtLogin(enabled:boolean){
+    const previous=startAtLogin;
+    startAtLogin=enabled;
+    startAtLoginBusy=true;
+    try{await invoke('set_start_at_login',{enabled});}
+    catch(cause){startAtLogin=previous;error=String(cause);}
+    finally{startAtLoginBusy=false;}
   }
   function toggleSection(id:string){settings.hidden=settings.hidden.includes(id)?settings.hidden.filter(x=>x!==id):[...settings.hidden,id];saveSettings();}
   function moveSection(id:string,delta:number){const i=settings.sections.indexOf(id),j=i+delta;if(j<0||j>=settings.sections.length)return;[settings.sections[i],settings.sections[j]]=[settings.sections[j],settings.sections[i]];settings.sections=[...settings.sections];saveSettings();}
@@ -165,6 +177,8 @@
   function dismissErrors() { error = ''; probeError = ''; }
   onMount(() => {
     let disposed=false;
+    getVersion().then(version=>{appVersion=version;}).catch(cause=>{error=String(cause);});
+    invoke<boolean>('start_at_login_status').then(enabled=>{startAtLogin=enabled;}).catch(cause=>{error=String(cause);});
     invoke<string|null>('shortcut_status').then(message=>{shortcutMessage=message??'';}).catch(e=>shortcutMessage=String(e));
     let unlistenRecovery:(()=>void)|undefined;
     let unlistenProbe:(()=>void)|undefined;
@@ -211,6 +225,8 @@
     <div class="setting-title">Drives</div><label class="setting-row all-drives"><span>Show all detected drives{probe ? ` · ${probe.drives.length}` : ''}</span><input type="checkbox" checked={settings.all_drives} onchange={e=>setAllDrives((e.currentTarget as HTMLInputElement).checked)} /></label>{#each probe?.drives??[] as d}<label class="setting-row drive-setting"><span>{d.name}</span><input type="checkbox" checked={driveVisible(d.name)} disabled={settings.all_drives} onchange={e=>setDriveVisible(d.name,(e.currentTarget as HTMLInputElement).checked)} /></label>{/each}{#if probe&&probe.drives.length===0}<div class="setting-row">Waiting for detected drives…</div>{/if}
     <div class="setting-title">Appearance</div><label class="setting-row">Tint <input type="color" value={settings.tint} oninput={e=>setSetting('tint',(e.currentTarget as HTMLInputElement).value)} /></label><label class="setting-row">Background opacity <input type="range" min="35" max="100" value={settings.opacity} oninput={e=>setSetting('opacity',Number((e.currentTarget as HTMLInputElement).value))} /></label>
     <div class="setting-title">Panel</div><label class="setting-row">Lock position <input type="checkbox" checked={settings.locked} onchange={e=>setSetting('locked',(e.currentTarget as HTMLInputElement).checked)} /></label><button class="reset" onclick={resetSettings}>Reset to defaults</button>
+    <div class="setting-title">Startup</div><label class="setting-row">Start Dashlet when I sign in <input type="checkbox" checked={startAtLogin} disabled={startAtLoginBusy} onchange={e=>void setStartAtLogin((e.currentTarget as HTMLInputElement).checked)} /></label>
+    <div class="setting-title">About</div><div class="setting-row"><span>Dashlet version</span><span>{appVersion ? `v${appVersion}` : 'Unavailable'}</span></div>
     <div class="setting-title">Keyboard</div><label class="setting-row" for="panel-shortcut">Show/hide shortcut</label><div class="shortcut-row"><input id="panel-shortcut" type="text" bind:value={shortcutDraft} placeholder="Ctrl+Alt+D" spellcheck="false" onkeydown={e=>{if(e.key==='Enter'){e.preventDefault();void applyShortcut();}}} /><button disabled={shortcutBusy} onclick={applyShortcut}>Apply</button></div><div class="shortcut-help">Toggles the panel in its current mode. Leave blank to disable.</div><div class="shortcut-status" role="status" aria-live="polite">{shortcutMessage}</div>
   </section>{:else}
   {#each settings.sections as id}

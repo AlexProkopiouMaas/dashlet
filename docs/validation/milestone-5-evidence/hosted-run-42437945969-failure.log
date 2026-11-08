@@ -1,0 +1,16 @@
+﻿installer	Exercise installed release	﻿2026-11-08T02:32:35.6240545Z ##[group]Run $installers = @(Get-ChildItem "$env:CARGO_TARGET_DIR/release/bundle/nsis/Dashlet_*_x64-setup.exe")
+installer	Exercise installed release	2026-11-08T02:32:35.6241702Z ^[[36;1m$installers = @(Get-ChildItem "$env:CARGO_TARGET_DIR/release/bundle/nsis/Dashlet_*_x64-setup.exe")^[[0m
+installer	Exercise installed release	2026-11-08T02:32:35.6242350Z ^[[36;1mif ($installers.Count -ne 1) { throw 'Expected exactly one installer' }^[[0m
+installer	Exercise installed release	2026-11-08T02:32:35.6242977Z ^[[36;1m./scripts/check-installer.ps1 -Installer $installers[0].FullName -ReportDirectory "$env:RUNNER_TEMP/dashlet-report"^[[0m
+installer	Exercise installed release	2026-11-08T02:32:35.6366679Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+installer	Exercise installed release	2026-11-08T02:32:35.6367205Z env:
+installer	Exercise installed release	2026-11-08T02:32:35.6367494Z   DASHLET_ISOLATED_INSTALLER_TEST: 1
+installer	Exercise installed release	2026-11-08T02:32:35.6367891Z   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+installer	Exercise installed release	2026-11-08T02:32:35.6368298Z   CARGO_TARGET_DIR: D:\a\_temp\dashlet-target
+installer	Exercise installed release	2026-11-08T02:32:35.6368582Z ##[endgroup]
+installer	Exercise installed release	2026-11-08T02:33:11.5131017Z ^[[31;1mException: ^[[0mD:\a\dashlet\dashlet\scripts\check-installer.ps1:73^[[0m
+installer	Exercise installed release	2026-11-08T02:33:11.5132059Z ^[[31;1m^[[0m^[[36;1mLine |^[[0m
+installer	Exercise installed release	2026-11-08T02:33:11.5133366Z ^[[31;1m^[[0m^[[36;1m^[[36;1m  73 | ^[[0m     ^[[36;1mthrow $Message^[[0m
+installer	Exercise installed release	2026-11-08T02:33:11.5134126Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m     | ^[[31;1m     ~~~~~~~~~~~~~~^[[0m
+installer	Exercise installed release	2026-11-08T02:33:11.5135325Z ^[[31;1m^[[0m^[[36;1m^[[36;1m^[[0m^[[36;1m^[[0m^[[36;1m^[[31;1m^[[31;1m^[[36;1m     | ^[[31;1mWebView2 CDP endpoint did not start^[[0m
+installer	Exercise installed release	2026-11-08T02:33:11.5542403Z ##[error]Process completed with exit code 1.

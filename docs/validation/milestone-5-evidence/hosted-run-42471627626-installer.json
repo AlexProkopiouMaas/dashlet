@@ -1,0 +1,43 @@
+{
+  "status": "failed",
+  "startedUtc": "2026-11-08T10:50:55.7522822Z",
+  "os": "Microsoft Windows Server 2025 Datacenter",
+  "osVersion": "10.0.26100.0",
+  "image": "20261103.298.1",
+  "runtimeVersions": [
+    "156.0.4314.58"
+  ],
+  "elevated": true,
+  "commit": "53139f7aa445b0ad593b3977d9a22c98d734fa85",
+  "installerSourceRun": null,
+  "runUrl": "https://github.com/AlexProkopiouMaas/dashlet/actions/runs/42471627626",
+  "scope": "Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test",
+  "checks": [
+    "Fresh install, version, shortcut, startup off, no seeded preferences",
+    "First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view",
+    "Direct --autostart stayed hidden for 15 seconds; actual sign-in not tested",
+    "Single instance revealed same HWND with tool-window styles"
+  ],
+  "version": "0.1.0",
+  "installerSha256": "0E0819A9ABAB9D3B14418B538121776D489392734407886ED286E35E43E7A571",
+  "executableSha256": "45D4B4C4E92D65A80DF0443B9C85016E978B6AB6FD0FEB5ADC9A32931EE5F9DF",
+  "automationPolicy": "Temporary HKLM AdditionalBrowserArguments for dashlet.exe; removed before hidden-start checks and in failure cleanup",
+  "automationPolicyRemovedBeforeStartupChecks": true,
+  "hiddenPanel": {
+    "Handle": "262592",
+    "Visible": false,
+    "ToolWindow": false,
+    "AppWindow": true
+  },
+  "revealedPanel": {
+    "Handle": "262592",
+    "Visible": true,
+    "ToolWindow": true,
+    "AppWindow": false
+  },
+  "error": "Preferences changed across restart",
+  "appExited": true,
+  "panelsAtFailure": [],
+  "processesAtFailure": [],
+  "finishedUtc": "2026-11-08T10:51:23.2774232Z"
+}

@@ -1,0 +1,157 @@
+﻿{
+    "status":  "passed",
+    "startedUtc":  "2026-11-08T13:53:04.3916282Z",
+    "os":  "Microsoft Windows 10 Home",
+    "osVersion":  "10.0.19045.0",
+    "image":  "Local VirtualBox Windows client",
+    "runtimeVersions":  [
+
+                        ],
+    "elevated":  true,
+    "commit":  "958820743efea12858ca4f9182a145369253e4f0",
+    "installerSourceRun":  null,
+    "runUrl":  null,
+    "scope":  "Disposable Windows client VM, genuine runtime absent before setup; bootstrapper and installed app lifecycle checked; not Windows 10 support certification",
+    "virtualBoxUuid":  "5b0bdee1-258d-49ea-bf7f-0daf00b9b3c3",
+    "expectedRuntimeState":  "absent",
+    "runtimeProbeBefore":  {
+                               "observedUtc":  "2026-11-08T13:53:04.3783051Z",
+                               "api":  "GetAvailableCoreWebView2BrowserVersionString",
+                               "hresult":  -2147024894,
+                               "version":  null,
+                               "available":  false,
+                               "loaderSha256":  "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+                           },
+    "setupDescendants":  [
+                             {
+                                 "ProcessId":  8964,
+                                 "ParentProcessId":  2176,
+                                 "Name":  "OneDriveSetup.exe",
+                                 "CommandLine":  "C:\\Users\\fikindwriters\\AppData\\Local\\Microsoft\\OneDrive\\Update\\OneDriveSetup.exe /update /restart /updateSource:ODU /installcodec:8.1.2  /peruser  /childprocess  /extractFilesWithLessThreadCount  /renameReplaceOneDriveExe  /renameReplaceODSUExe  /removeNonCurrentVersions  /enableODSUReportingMode  /installWebView2  /SetPerProcessSystemDPIForceOffKey /EnableNucleusAutoStartFix /RegisterOneDriveLauncherAutoStartTask /EnableOneDriveLauncherRampDownloads /EnableDeltaBuildToTelemetryFeatureSet /ArgPerformNucleusLocalAccessRepair /PerformEdgeNucleusRepair /PerformChromeNucleusRepair /NucleusLNARepairVersion:1 /AddOD4PhotosShortcu /DisableRedirectionForShortCuts"
+                             },
+                             {
+                                 "ProcessId":  9156,
+                                 "ParentProcessId":  8780,
+                                 "Name":  "MicrosoftEdgeUpdate.exe",
+                                 "CommandLine":  "\"C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\MicrosoftEdgeUpdate.exe\" /handoff \"appguid={F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\u0026appname=Microsoft%20Edge%20Webview2%20Runtime\u0026needsadmin=prefers\" /installsource otherinstallcmd /sessionid \"{85FB6B8E-10F8-4EBE-8123-4D95DBAB566B}\" /silent"
+                             },
+                             {
+                                 "ProcessId":  8780,
+                                 "ParentProcessId":  8756,
+                                 "Name":  "MicrosoftEdgeUpdate.exe",
+                                 "CommandLine":  "\"C:\\Program Files (x86)\\Microsoft\\Temp\\EU8A17.tmp\\MicrosoftEdgeUpdate.exe\" /silent /install \"appguid={F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}\u0026appname=Microsoft%20Edge%20Webview2%20Runtime\u0026needsadmin=prefers\""
+                             },
+                             {
+                                 "ProcessId":  8692,
+                                 "ParentProcessId":  404,
+                                 "Name":  "Dashlet_0.1.0_x64-setup.exe",
+                                 "CommandLine":  "\"C:\\Users\\fikindwriters\\AppData\\Local\\Temp\\Dashlet-M5-Bootstrapper-55823f5f879d472fbecfe236c5319bc1\\Dashlet_0.1.0_x64-setup.exe\" /S "
+                             },
+                             {
+                                 "ProcessId":  8860,
+                                 "ParentProcessId":  8780,
+                                 "Name":  "MicrosoftEdgeUpdate.exe",
+                                 "CommandLine":  null
+                             },
+                             {
+                                 "ProcessId":  8756,
+                                 "ParentProcessId":  8692,
+                                 "Name":  "MicrosoftEdgeWebview2Setup.exe",
+                                 "CommandLine":  "C:\\Users\\FIKIND~1\\AppData\\Local\\Temp\\MicrosoftEdgeWebview2Setup.exe /silent /install"
+                             },
+                             {
+                                 "ProcessId":  2176,
+                                 "ParentProcessId":  8860,
+                                 "Name":  "OneDriveSetup.exe",
+                                 "CommandLine":  "\"C:\\Users\\fikindwriters\\AppData\\Local\\Microsoft\\OneDrive\\Update\\OneDriveSetup.exe\" /update /restart /updateSource:ODU /installcodec:8.1.2 "
+                             }
+                         ],
+    "setupStartedUtc":  "2026-11-08T13:53:04.6281627Z",
+    "setupExitCode":  0,
+    "installerAttempted":  true,
+    "checks":  [
+                   "Microsoft loader confirmed runtime absent before setup and available afterward",
+                   "Fresh install, version, shortcut, startup off, no seeded preferences",
+                   "First-run minimal/default settings, live reading, version, startup enable/disable via actual UI, saved lock preference, Full view",
+                   "Direct --autostart stayed hidden for 15 seconds; actual sign-in not tested",
+                   "Single instance revealed same HWND with tool-window styles",
+                   "All user preferences survived restart; generated popup coordinates may re-anchor",
+                   "Uninstall removed executable, registration and shortcut; retained preferences"
+               ],
+    "version":  "0.1.0",
+    "installerSha256":  "939DEEEA1E4C02196A8DDE639D2986FD13C71D872913063BF598782FEE97E840",
+    "runtimeProbeAfter":  {
+                              "observedUtc":  "2026-11-08T13:54:23.0861290Z",
+                              "api":  "GetAvailableCoreWebView2BrowserVersionString",
+                              "hresult":  0,
+                              "version":  "157.0.4341.42",
+                              "available":  true,
+                              "loaderSha256":  "86545B66CDB0603BC26B626FB9AD610CB6E71F28D468F5EA66DF23B03DDA96D5"
+                          },
+    "executableSha256":  "FB84E4056D4A0A346D2DFA6AE9C0BE9648CE47AC6D7204FB51FB80DD7743DD59",
+    "automationPolicy":  "Temporary HKLM AdditionalBrowserArguments for dashlet.exe",
+    "settingsBeforeRestart":  {
+                                  "version":  2,
+                                  "sections":  [
+                                                   "cpu",
+                                                   "memory",
+                                                   "drives",
+                                                   "controls"
+                                               ],
+                                  "hidden":  [
+
+                                             ],
+                                  "drives":  [
+
+                                             ],
+                                  "all_drives":  true,
+                                  "tint":  "#2491ef",
+                                  "opacity":  95,
+                                  "mode":  "popup",
+                                  "locked":  true,
+                                  "position":  [
+                                                   1459,
+                                                   245
+                                               ],
+                                  "shortcut":  "Ctrl+Alt+D"
+                              },
+    "automationPolicyRemovedBeforeStartupChecks":  true,
+    "hiddenPanel":  {
+                        "Handle":  "132018",
+                        "Visible":  false,
+                        "ToolWindow":  false,
+                        "AppWindow":  true
+                    },
+    "revealedPanel":  {
+                          "Handle":  "132018",
+                          "Visible":  true,
+                          "ToolWindow":  true,
+                          "AppWindow":  false
+                      },
+    "settingsAfterRestart":  {
+                                 "version":  2,
+                                 "sections":  [
+                                                  "cpu",
+                                                  "memory",
+                                                  "drives",
+                                                  "controls"
+                                              ],
+                                 "hidden":  [
+
+                                            ],
+                                 "drives":  [
+
+                                            ],
+                                 "all_drives":  true,
+                                 "tint":  "#2491ef",
+                                 "opacity":  95,
+                                 "mode":  "popup",
+                                 "locked":  true,
+                                 "position":  [
+                                                  1459,
+                                                  745
+                                              ],
+                                 "shortcut":  "Ctrl+Alt+D"
+                             },
+    "finishedUtc":  "2026-11-08T13:58:24.3501157Z"
+}

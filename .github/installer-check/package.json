@@ -1,0 +1,8 @@
+{
+  "name": "dashlet-isolated-installer-check",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "1.65.0"
+  }
+}
