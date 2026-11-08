@@ -30,6 +30,7 @@ The manual update instructions use `/UPDATE` to preserve startup registration. F
 ## Remaining exit gates
 
 - Verify the Settings version display and startup enable/disable checkbox in the installed app. Verify an actual sign-in starts hidden; direct `--autostart` launches are already covered. The user was not signed out.
+- Installed-app UI automation attempt: Windows returned the installed `com.dashlet.app` entry but no targetable window. Launching it once returned `launched app did not expose a targetable window: com.dashlet.app`; a refreshed window inventory was also empty. The existing installed process stayed responsive and single-instance. This is an automation limitation, not evidence that the UI checkbox/version check passed. Manual confirmation remains requested.
 - Test installation on clean Windows x64 with WebView2 present and absent, including runtime bootstrapping and first-run defaults. No clean VM/spare PC is available, and no Windows Sandbox or configured VM runner was found on this host. Do not alter this PC to simulate a clean system.
 - Confirm supported Windows versions on clean environments. Current support docs conservatively name the tested Windows 11 x64 environment; Windows 10 and ARM64 remain unverified.
 
