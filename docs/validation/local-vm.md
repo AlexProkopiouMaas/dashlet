@@ -1,4 +1,4 @@
-# Local Windows 11 validation environment
+# Local Windows validation environments
 
 The user authorized a disposable local VM with about 4 GB RAM and roughly 40 GB of host storage, without formatting this PC or enabling Windows features. Windows 11 was selected from Microsoft's standard public ISO download, with no evaluation registration.
 
@@ -23,3 +23,13 @@ Windows 11 Home build 26300.9457 reached the desktop. The guest reports a health
 The complete retry at `bab5390` **passed**: fresh install and actual first-run UI/live CPU/version/defaults; startup enable/disable with HKLM unchanged; 15 seconds of hidden startup; same-instance reveal with tool-window styles; all user preferences retained across restart; and uninstall removing the app/registration/shortcut with settings retained byte-for-byte. [The full result](milestone-5-evidence/windows11-vm-installer.json) and [UI evidence](milestone-5-evidence/windows11-vm-ui.json) are recorded with the candidate hash. The guest was gracefully shut down afterward; workspace use was approximately 32 GB. Its bundled runtime is marked `NoRemove=1`. No runtime removal or security-setting changes were attempted. The missing-runtime case remains unverified, pending the user's choice of a separate bootstrapper-only environment or explicit acceptance of that limitation.
 
 Sources: [Microsoft ISO download](https://www.microsoft.com/en-us/software-download/windows11), [Windows 11 requirements](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements), [QEMU Windows downloads](https://www.qemu.org/download/#windows), [7-Zip downloads](https://www.7-zip.org/download.html).
+
+## Windows 10 bootstrapper-only follow-up
+
+The user selected a separate disposable Windows 10 environment for the genuine missing-runtime case, without declaring Windows 10 support. The completed, powered-off `Dashlet-M5-Windows11` guest was removed after checking its UUID, config/disk paths inside the validation workspace and retained committed evidence. Workspace use dropped from about 32 GiB to 10.36 GiB. Existing user VMs were excluded from cleanup.
+
+Microsoft's public Windows 10 download page supplied edition/language metadata, but its download-link API rejected the automated request (`SentinelReject`). No ISO was downloaded. The user then requested using the existing VirtualBox Windows 10 installation. A full, independent current-state clone was created as `Dashlet-M5-Windows10` (UUID `5b0bdee1-258d-49ea-bf7f-0daf00b9b3c3`), with source disks/snapshots read only. Only the clone's saved memory state was discarded to configure 4 GiB RAM and three CPUs. Its host-folder mapping, clipboard, drag/drop and USB access were disabled. Its NAT cable is disconnected to prevent background runtime installation before the absence check. Workspace use was about 25 GiB after cloning.
+
+The clone boots Windows 10 build 19045. Guest automation rejected the supplied login credential; further login attempts stopped. The user chose to try signing in manually, and the clone console was opened and brought forward. No assistant login input was sent. Guest WebView2 availability and the bootstrapper path remain unverified; this existing-installation clone must not be described as a clean Windows install.
+
+The harness now accepts an explicit expected guest computer name together with the UUID/model checks, so a clone need not be renamed. An opt-in `-ExpectMissingRuntime -WebView2Loader <x64-loader>` mode requires an identity-verified VM, no advertised registry runtime and `ERROR_FILE_NOT_FOUND` from Microsoft's discovery API before setup. It samples setup descendant processes to require an observed Microsoft bootstrapper, then requires successful API discovery and the real installed UI/lifecycle afterward. Syntax checks, repeated read-only loader calls and physical-host refusal pass locally; the new absent-runtime path has not yet run in a guest.

@@ -2,6 +2,9 @@ param(
     [switch]$Preflight,
     [string]$Installer,
     [string]$VirtualBoxUuid,
+    [string]$VirtualBoxComputerName = 'DASHLET-TEST',
+    [switch]$ExpectMissingRuntime,
+    [string]$WebView2Loader,
     [Parameter(Mandatory=$true)][string]$ReportDirectory
 )
 
@@ -15,15 +18,19 @@ if ($localVm) {
     $hardware = Get-CimInstance Win32_ComputerSystem
     $product = Get-CimInstance Win32_ComputerSystemProduct
     if ($VirtualBoxUuid -notmatch '^[0-9a-fA-F-]{36}$' -or
-        $hardware.Model -ne 'VirtualBox' -or $env:COMPUTERNAME -ne 'DASHLET-TEST' -or
+        $hardware.Model -ne 'VirtualBox' -or $env:COMPUTERNAME -ne $VirtualBoxComputerName -or
         $product.UUID -ne $VirtualBoxUuid -or $env:DASHLET_ISOLATED_INSTALLER_TEST -ne '1') {
         throw 'Disposable VirtualBox guest identity does not match; refusing local installer test'
     }
     $env:DASHLET_DISPOSABLE_VBOX_UUID = $VirtualBoxUuid
+    $env:DASHLET_DISPOSABLE_VBOX_COMPUTER = $VirtualBoxComputerName
     $env:RUNNER_TEMP = $env:TEMP
 } elseif ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:RUNNER_OS -ne 'Windows' -or $env:DASHLET_ISOLATED_INSTALLER_TEST -ne '1') {
     throw 'Only run on a disposable GitHub-hosted Windows runner'
+}
+if ($ExpectMissingRuntime -and -not $localVm) {
+    throw 'Missing-runtime installation requires an identity-verified disposable VM'
 }
 $reportRoot = [IO.Path]::GetFullPath($ReportDirectory)
 $temporaryRoot = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
@@ -56,7 +63,15 @@ $runtimeVersions = @(
         if ($runtimeVersion -and $runtimeVersion -ne '0.0.0.0') { $runtimeVersion }
     }
 )
-Assert-That ($runtimeVersions.Count -gt 0) 'This check requires WebView2 present; it does not simulate a missing runtime'
+$runtimeProbeBefore = $null
+if ($ExpectMissingRuntime) {
+    Assert-That ($runtimeVersions.Count -eq 0) 'WebView2 registry entries still advertise an installed runtime'
+    Assert-That (-not [string]::IsNullOrEmpty($WebView2Loader)) 'The missing-runtime check requires the Microsoft loader API probe'
+    $runtimeProbeBefore = & (Join-Path $PSScriptRoot 'probe-webview2.ps1') -Loader $WebView2Loader | ConvertFrom-Json
+    Assert-That (-not $runtimeProbeBefore.available -and $runtimeProbeBefore.hresult -eq -2147024894) 'Microsoft loader API did not confirm ERROR_FILE_NOT_FOUND for WebView2'
+} else {
+    Assert-That ($runtimeVersions.Count -gt 0) 'This check requires WebView2 present; it does not simulate a missing runtime'
+}
 [void](New-Item -ItemType Directory -Force -Path $reportRoot)
 $report = [ordered]@{
     status = 'preflight-passed'; startedUtc = [DateTime]::UtcNow.ToString('o')
@@ -67,8 +82,10 @@ $report = [ordered]@{
     commit = $(if ($localVm) { $env:DASHLET_TEST_COMMIT } else { $env:GITHUB_SHA })
     installerSourceRun = $env:DASHLET_INSTALLER_SOURCE_RUN
     runUrl = $(if ($localVm) { $null } else { "https://github.com/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" })
-    scope = $(if ($localVm) { 'Disposable local Windows client VirtualBox guest, fresh Dashlet profile, WebView2 present; not a missing-runtime or real sign-in test' } else { 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test' })
+    scope = $(if ($ExpectMissingRuntime) { 'Disposable Windows client VM, Microsoft loader confirms missing WebView2 before setup; bootstrapper test pending' } elseif ($localVm) { 'Disposable local Windows client VirtualBox guest, fresh Dashlet profile, WebView2 present; not a missing-runtime or real sign-in test' } else { 'Disposable hosted Windows Server, fresh Dashlet profile, WebView2 already present; not Windows client certification or a real sign-in test' })
     virtualBoxUuid = $(if ($localVm) { $VirtualBoxUuid } else { $null })
+    expectedRuntimeState = $(if ($ExpectMissingRuntime) { 'absent' } else { 'present' })
+    runtimeProbeBefore = $runtimeProbeBefore
     checks = [Collections.Generic.List[string]]::new()
 }
 $reportFile = Join-Path $reportRoot 'installer.json'
@@ -77,7 +94,28 @@ if ($Preflight) { return }
 
 function Invoke-Installer([string]$Executable, [string[]]$Arguments) {
     $setup = Start-Process -FilePath $Executable -ArgumentList $Arguments -WindowStyle Hidden -PassThru
-    if (-not $setup.WaitForExit(120000)) { throw 'Setup did not finish within two minutes' }
+    if ($ExpectMissingRuntime -and $Executable -eq $Installer) {
+        $deadline = [DateTime]::UtcNow.AddMinutes(5)
+        $descendants = [Collections.Generic.HashSet[uint32]]::new()
+        [void]$descendants.Add([uint32]$setup.Id)
+        $observed = @{}
+        while (-not $setup.WaitForExit(500)) {
+            if ([DateTime]::UtcNow -gt $deadline) { throw 'Runtime bootstrapper setup exceeded five minutes' }
+            $processes = @(Get-CimInstance Win32_Process)
+            do {
+                $count = $descendants.Count
+                foreach ($process in $processes) {
+                    if ($descendants.Contains([uint32]$process.ParentProcessId)) { [void]$descendants.Add([uint32]$process.ProcessId) }
+                }
+            } while ($descendants.Count -gt $count)
+            foreach ($process in $processes) {
+                if ($descendants.Contains([uint32]$process.ProcessId) -and -not $observed.ContainsKey($process.ProcessId)) {
+                    $observed[$process.ProcessId] = $process | Select-Object ProcessId,ParentProcessId,Name,CommandLine
+                }
+            }
+        }
+        $report.setupDescendants = @($observed.Values)
+    } elseif (-not $setup.WaitForExit(120000)) { throw 'Setup did not finish within two minutes' }
     Assert-That ($setup.ExitCode -eq 0) "Setup returned $($setup.ExitCode)"
 }
 function Wait-For([scriptblock]$Condition, [string]$Message) {
@@ -117,6 +155,15 @@ try {
     $report.installerSha256 = (Get-FileHash -LiteralPath $candidate.FullName -Algorithm SHA256).Hash
     Add-Type -Path (Join-Path $PSScriptRoot 'installer-windows.cs')
     Invoke-Installer $candidate.FullName @('/S')
+    if ($ExpectMissingRuntime) {
+        # A successful setup exit alone is insufficient: discover the runtime
+        # through Microsoft's loader, then exercise the real installed UI below.
+        $report.runtimeProbeAfter = & (Join-Path $PSScriptRoot 'probe-webview2.ps1') -Loader $WebView2Loader | ConvertFrom-Json
+        Assert-That ($report.runtimeProbeAfter.available -and $report.runtimeProbeAfter.hresult -eq 0) 'Installer did not make a WebView2 runtime available'
+        Assert-That (@($report.setupDescendants | Where-Object Name -ieq 'MicrosoftEdgeWebview2Setup.exe').Count -gt 0) 'Microsoft bootstrapper process was not observed under setup; inspect evidence before claiming bootstrapper coverage'
+        $report.scope = 'Disposable Windows client VM, genuine runtime absent before setup; bootstrapper and installed app lifecycle checked; not Windows 10 support certification'
+        $report.checks.Add('Microsoft loader confirmed runtime absent before setup and available afterward')
+    }
     Assert-That (Test-Path -LiteralPath $installedExe) 'Installed executable missing'
     $report.executableSha256 = (Get-FileHash -LiteralPath $installedExe -Algorithm SHA256).Hash
     Assert-That ((Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -eq $config.version) 'Installed version differs'

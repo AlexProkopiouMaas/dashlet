@@ -12,7 +12,7 @@ if (process.env.DASHLET_DISPOSABLE_VBOX_UUID && process.platform === 'win32') {
     { encoding: 'utf8' });
   assert.equal(identity.status, 0, identity.stderr);
   const hardware = JSON.parse(identity.stdout);
-  localVm = hardware.model === 'VirtualBox' && process.env.COMPUTERNAME === 'DASHLET-TEST' &&
+  localVm = hardware.model === 'VirtualBox' && process.env.COMPUTERNAME === (process.env.DASHLET_DISPOSABLE_VBOX_COMPUTER ?? 'DASHLET-TEST') &&
     hardware.uuid.toLowerCase() === process.env.DASHLET_DISPOSABLE_VBOX_UUID.toLowerCase();
 }
 if ((!hosted && !localVm) || process.env.DASHLET_ISOLATED_INSTALLER_TEST !== '1' || process.platform !== 'win32') {
