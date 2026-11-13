@@ -1,6 +1,6 @@
 {
   "name": "dashlet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A customizable Windows system dashboard.",
   "type": "module",
   "scripts": {
