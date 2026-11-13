@@ -1,6 +1,6 @@
 [package]
 name = "dashlet"
-version = "0.2.1"
+version = "0.2.2"
 description = "A customizable Windows system dashboard"
 authors = ["Dashlet contributors"]
 edition = "2024"

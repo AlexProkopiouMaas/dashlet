@@ -4,7 +4,7 @@
 
 Build a polished personal Windows utility that opens a compact dashboard from the system tray. The entire dashboard can be pinned to the desktop or placed above other windows. Linux follows after the Windows release.
 
-Release status: v0.1.0 is published for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.1.0). The installer is unsigned; the new in-app updater checks GitHub releases but remains subject to manual confirmation and unsigned-installer trust. Windows 10 and ARM64 are not declared supported.
+Release status: v0.2.2 is prepared for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.2). The repository is private and the installer is unsigned; the in-app updater checks GitHub releases but requires repository access and remains subject to manual confirmation and unsigned-installer trust. Windows 10 and ARM64 are not declared supported.
 
 Confirmed first-release scope:
 - CPU total usage and recent history.
@@ -205,6 +205,7 @@ Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `
 - In-app update checking and installation is now present. Settings can query the GitHub latest-release API, show the available version/release notes, download the x64 NSIS installer, launch it with `/UPDATE`, and exit Dashlet for replacement. The installer URL is restricted to this repository's release-download path. Updates remain unsigned/manual-trust installs because the existing release pipeline has no signing key; checksum/signature verification and a successful newer-release runtime exercise remain pending.
 - Linux support is intentionally not implemented in this Windows checkout; platform adapters and desktop/tray validation will be completed on Aloressystem.
 - Implementation validation: `npm.cmd test` passed (1/1), `npm.cmd run check` reported zero diagnostics, `npm.cmd run build` passed, `cargo check` passed, `cargo test --lib` passed (28/28), `git diff --check` passed, and `npm.cmd run tauri build -- --debug` produced the x64 NSIS bundle `Dashlet_0.1.0_x64-setup.exe` (4.09 MiB). Native audio selection/mixer behavior with multiple live devices/apps and a successful newer-release download/upgrade remain runtime checks, not claimed by these build tests. The current environment's direct GitHub latest-release probe returned HTTP 404, so no network update result is claimed.
+- Media-source follow-up (2026-11-13): issue #10 was implemented and verified on the Windows machine with Firefox and Spotify sessions. Dashlet resolves executable sources, foregrounds the existing source window without resizing it, and uses Windows UI Automation to select the tab matching the media title; the Firefox tab reported `IsSelected=True`. The fix is merged to `master`.
 
 ## Roadmap
 

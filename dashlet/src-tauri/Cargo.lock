@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "dashlet"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "auto-launch",
  "pollster",
