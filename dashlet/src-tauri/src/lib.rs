@@ -365,7 +365,7 @@ fn focus_existing_media_window(source: &str, media_title: Option<&str>) -> Resul
         System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED},
         UI::{
             Shell::PropertiesSystem::{IPropertyStore, PSFormatForDisplayAlloc, SHGetPropertyStoreForWindow},
-            WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, WNDENUMPROC},
+            WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, WNDENUMPROC},
         },
     };
 
@@ -435,7 +435,9 @@ fn focus_existing_media_window(source: &str, media_title: Option<&str>) -> Resul
             let _ = select_media_tab(hwnd, title);
         }
         unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
             if !SetForegroundWindow(hwnd).as_bool() {
                 return Err("Windows did not allow the media application window to receive focus".into());
             }
