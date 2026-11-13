@@ -325,6 +325,39 @@ fn media_source_target(source: &str) -> Result<Vec<u16>, String> {
 }
 
 #[cfg(windows)]
+fn select_media_tab(hwnd: windows::Win32::Foundation::HWND, media_title: &str) -> Result<bool, String> {
+    use windows::Win32::{
+        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+        UI::Accessibility::{
+            IUIAutomation, IUIAutomationSelectionItemPattern, CUIAutomation,
+            TreeScope_Descendants, UIA_SelectionItemPatternId,
+        },
+    };
+    if media_title.trim().is_empty() {
+        return Ok(false);
+    }
+    let automation: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+        .map_err(|error| error.to_string())?;
+    let root = unsafe { automation.ElementFromHandle(hwnd) }.map_err(|error| error.to_string())?;
+    let condition = unsafe { automation.CreateTrueCondition() }.map_err(|error| error.to_string())?;
+    let elements = unsafe { root.FindAll(TreeScope_Descendants, &condition) }.map_err(|error| error.to_string())?;
+    let count = unsafe { elements.Length() }.map_err(|error| error.to_string())?;
+    for index in 0..count {
+        let element = unsafe { elements.GetElement(index) }.map_err(|error| error.to_string())?;
+        let Ok(name) = (unsafe { element.CurrentName() }) else { continue; };
+        let name = name.to_string();
+        if !name.contains(media_title) {
+            continue;
+        }
+        if let Ok(pattern) = unsafe { element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) } {
+            unsafe { pattern.Select() }.map_err(|error| error.to_string())?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(windows)]
 fn focus_existing_media_window(source: &str, media_title: Option<&str>) -> Result<bool, String> {
     use windows::Win32::{
         Foundation::{HWND, LPARAM},
@@ -398,6 +431,9 @@ fn focus_existing_media_window(source: &str, media_title: Option<&str>) -> Resul
         }
     }
     if let Some(hwnd) = search.hwnd {
+        if let Some(title) = media_title {
+            let _ = select_media_tab(hwnd, title);
+        }
         unsafe {
             let _ = ShowWindow(hwnd, SW_RESTORE);
             if !SetForegroundWindow(hwnd).as_bool() {
