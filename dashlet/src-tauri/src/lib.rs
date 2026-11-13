@@ -300,6 +300,47 @@ fn current_media() -> MediaStatus {
 #[cfg(not(windows))]
 fn current_media() -> MediaStatus { MediaStatus { available:false,title:String::new(),artist:String::new(),source:String::new(),message:"Not supported".into() } }
 
+fn media_source_target(source: &str) -> Result<Vec<u16>, String> {
+    let source = source.trim();
+    if source.is_empty() {
+        return Err("The active media session did not provide an application ID".into());
+    }
+    if source.chars().any(|character| character == '\0' || character == '\\' || character == '/') {
+        return Err("The media application ID is not a valid Windows application ID".into());
+    }
+    Ok(format!("shell:AppsFolder\\{source}\0").encode_utf16().collect())
+}
+
+#[tauri::command]
+fn open_media_source(source: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let target = media_source_target(&source)?;
+        let operation: Vec<u16> = "open\0".encode_utf16().collect();
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                operation.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result as isize <= 32 {
+            return Err(format!("Windows could not open the media application ({})", result as isize));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = source;
+        Err("Opening the media application is supported on Windows only".into())
+    }
+}
+
 #[tauri::command]
 async fn control_media(action: String) -> Result<(), String> {
     if !["toggle","next"].contains(&action.as_str()){return Err("Unknown media action".into());}
@@ -1022,7 +1063,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, audio_devices, audio_sessions, set_mixer_volume, set_mixer_mute, check_for_updates, install_update, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, audio_devices, audio_sessions, set_mixer_volume, set_mixer_mute, check_for_updates, install_update, open_media_source, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(move |app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);
@@ -1170,6 +1211,18 @@ mod milestone_three_tests {
     fn invalid_media_action_is_rejected_before_any_native_control() {
         let result=tauri::async_runtime::block_on(control_media("invalid".into()));
         assert_eq!(result,Err("Unknown media action".into()));
+    }
+
+    #[test]
+    fn media_source_target_only_accepts_a_single_application_id() {
+        assert!(media_source_target("").is_err());
+        assert!(media_source_target(r"App\Name").is_err());
+        assert_eq!(
+            media_source_target("Contoso.Player_abc!App").unwrap(),
+            "shell:AppsFolder\\Contoso.Player_abc!App\0"
+                .encode_utf16()
+                .collect::<Vec<_>>()
+        );
     }
 
     #[cfg(windows)]
