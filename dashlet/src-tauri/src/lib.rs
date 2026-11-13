@@ -308,7 +308,20 @@ fn media_source_target(source: &str) -> Result<Vec<u16>, String> {
     if source.chars().any(|character| character == '\0' || character == '\\' || character == '/') {
         return Err("The media application ID is not a valid Windows application ID".into());
     }
-    Ok(format!("shell:AppsFolder\\{source}\0").encode_utf16().collect())
+    let target = if source.to_ascii_lowercase().ends_with(".exe") {
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        system
+            .processes()
+            .values()
+            .find(|process| process.name().to_string_lossy().eq_ignore_ascii_case(source))
+            .and_then(|process| process.exe())
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| source.to_owned())
+    } else {
+        format!("shell:AppsFolder\\{source}")
+    };
+    Ok(format!("{target}\0").encode_utf16().collect())
 }
 
 #[tauri::command]
@@ -1222,6 +1235,10 @@ mod milestone_three_tests {
             "shell:AppsFolder\\Contoso.Player_abc!App\0"
                 .encode_utf16()
                 .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            media_source_target("NoSuchMediaApp.exe").unwrap(),
+            "NoSuchMediaApp.exe\0".encode_utf16().collect::<Vec<_>>()
         );
     }
 
