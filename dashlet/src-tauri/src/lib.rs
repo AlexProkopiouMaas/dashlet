@@ -300,6 +300,186 @@ fn current_media() -> MediaStatus {
 #[cfg(not(windows))]
 fn current_media() -> MediaStatus { MediaStatus { available:false,title:String::new(),artist:String::new(),source:String::new(),message:"Not supported".into() } }
 
+fn media_source_target(source: &str) -> Result<Vec<u16>, String> {
+    let source = source.trim();
+    if source.is_empty() {
+        return Err("The active media session did not provide an application ID".into());
+    }
+    if source.chars().any(|character| character == '\0' || character == '\\' || character == '/') {
+        return Err("The media application ID is not a valid Windows application ID".into());
+    }
+    let target = if source.to_ascii_lowercase().ends_with(".exe") {
+        let mut system = sysinfo::System::new();
+        system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        system
+            .processes()
+            .values()
+            .find(|process| process.name().to_string_lossy().eq_ignore_ascii_case(source))
+            .and_then(|process| process.exe())
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| source.to_owned())
+    } else {
+        format!("shell:AppsFolder\\{source}")
+    };
+    Ok(format!("{target}\0").encode_utf16().collect())
+}
+
+#[cfg(windows)]
+fn select_media_tab(hwnd: windows::Win32::Foundation::HWND, media_title: &str) -> Result<bool, String> {
+    use windows::Win32::{
+        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+        UI::Accessibility::{
+            IUIAutomation, IUIAutomationSelectionItemPattern, CUIAutomation,
+            TreeScope_Descendants, UIA_SelectionItemPatternId,
+        },
+    };
+    if media_title.trim().is_empty() {
+        return Ok(false);
+    }
+    let automation: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+        .map_err(|error| error.to_string())?;
+    let root = unsafe { automation.ElementFromHandle(hwnd) }.map_err(|error| error.to_string())?;
+    let condition = unsafe { automation.CreateTrueCondition() }.map_err(|error| error.to_string())?;
+    let elements = unsafe { root.FindAll(TreeScope_Descendants, &condition) }.map_err(|error| error.to_string())?;
+    let count = unsafe { elements.Length() }.map_err(|error| error.to_string())?;
+    for index in 0..count {
+        let element = unsafe { elements.GetElement(index) }.map_err(|error| error.to_string())?;
+        let Ok(name) = (unsafe { element.CurrentName() }) else { continue; };
+        let name = name.to_string();
+        if !name.contains(media_title) {
+            continue;
+        }
+        if let Ok(pattern) = unsafe { element.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) } {
+            unsafe { pattern.Select() }.map_err(|error| error.to_string())?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(windows)]
+fn focus_existing_media_window(source: &str, media_title: Option<&str>) -> Result<bool, String> {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM},
+        Storage::EnhancedStorage::PKEY_AppUserModel_ID,
+        System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED},
+        UI::{
+            Shell::PropertiesSystem::{IPropertyStore, PSFormatForDisplayAlloc, SHGetPropertyStoreForWindow},
+            WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE, WNDENUMPROC},
+        },
+    };
+
+    struct Search {
+        source: String,
+        title: Option<String>,
+        hwnd: Option<HWND>,
+    }
+
+    unsafe extern "system" fn find_window(hwnd: HWND, parameter: LPARAM) -> windows::core::BOOL {
+        unsafe {
+            let search = &mut *(parameter.0 as *mut Search);
+            if !IsWindowVisible(hwnd).as_bool() {
+                return windows::core::BOOL(1);
+            }
+            if let Some(title) = search.title.as_deref().filter(|title| !title.trim().is_empty()) {
+                let length = GetWindowTextLengthW(hwnd);
+                if length > 0 {
+                    let mut buffer = vec![0u16; length as usize + 1];
+                    let written = GetWindowTextW(hwnd, &mut buffer);
+                    let current = String::from_utf16_lossy(&buffer[..written.max(0) as usize]);
+                    if current.contains(title) || title.contains(&current) {
+                        search.hwnd = Some(hwnd);
+                        return windows::core::BOOL(0);
+                    }
+                }
+            }
+            let Ok(store) = SHGetPropertyStoreForWindow::<IPropertyStore>(hwnd) else {
+                return windows::core::BOOL(1);
+            };
+            let Ok(value) = store.GetValue(&PKEY_AppUserModel_ID) else {
+                return windows::core::BOOL(1);
+            };
+            let Ok(text) = PSFormatForDisplayAlloc(&PKEY_AppUserModel_ID, &value, Default::default()) else {
+                return windows::core::BOOL(1);
+            };
+            let current = text.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(text.0 as _));
+            if current.eq_ignore_ascii_case(&search.source) {
+                search.hwnd = Some(hwnd);
+                return windows::core::BOOL(0);
+            }
+            windows::core::BOOL(1)
+        }
+    }
+
+    let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    let already_initialized = init.0 == 0x80010106u32 as i32;
+    if init.is_err() && !already_initialized {
+        return Err(windows::core::Error::from_hresult(init).to_string());
+    }
+    let mut search = Search { source: source.to_owned(), title: media_title.map(str::to_owned), hwnd: None };
+    let callback: WNDENUMPROC = Some(find_window);
+    let result = unsafe { EnumWindows(callback, LPARAM(&mut search as *mut _ as isize)) };
+    if !already_initialized {
+        unsafe { CoUninitialize(); }
+    }
+    if let Err(error) = result {
+        // EnumWindows reports a normal early stop as FALSE with last-error 0
+        // when the callback found the matching media window.
+        if error.code().0 != 0 {
+            return Err(error.to_string());
+        }
+    }
+    if let Some(hwnd) = search.hwnd {
+        if let Some(title) = media_title {
+            let _ = select_media_tab(hwnd, title);
+        }
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            if !SetForegroundWindow(hwnd).as_bool() {
+                return Err("Windows did not allow the media application window to receive focus".into());
+            }
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+#[tauri::command]
+fn open_media_source(source: String, title: Option<String>) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        if focus_existing_media_window(source.trim(), title.as_deref())? {
+            return Ok(());
+        }
+        let target = media_source_target(&source)?;
+        let operation: Vec<u16> = "open\0".encode_utf16().collect();
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                operation.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result as isize <= 32 {
+            return Err(format!("Windows could not open the media application ({})", result as isize));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = source;
+        Err("Opening the media application is supported on Windows only".into())
+    }
+}
+
 #[tauri::command]
 async fn control_media(action: String) -> Result<(), String> {
     if !["toggle","next"].contains(&action.as_str()){return Err("Unknown media action".into());}
@@ -1022,7 +1202,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, audio_devices, audio_sessions, set_mixer_volume, set_mixer_mute, check_for_updates, install_update, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, audio_devices, audio_sessions, set_mixer_volume, set_mixer_mute, check_for_updates, install_update, open_media_source, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(move |app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);
@@ -1171,6 +1351,23 @@ mod milestone_three_tests {
         let result=tauri::async_runtime::block_on(control_media("invalid".into()));
         assert_eq!(result,Err("Unknown media action".into()));
     }
+
+    #[test]
+    fn media_source_target_only_accepts_a_single_application_id() {
+        assert!(media_source_target("").is_err());
+        assert!(media_source_target(r"App\Name").is_err());
+        assert_eq!(
+            media_source_target("Contoso.Player_abc!App").unwrap(),
+            "shell:AppsFolder\\Contoso.Player_abc!App\0"
+                .encode_utf16()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            media_source_target("NoSuchMediaApp.exe").unwrap(),
+            "NoSuchMediaApp.exe\0".encode_utf16().collect::<Vec<_>>()
+        );
+    }
+
 
     #[cfg(windows)]
     #[test]

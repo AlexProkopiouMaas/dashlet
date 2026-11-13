@@ -186,6 +186,12 @@
     try { await invoke('control_media', { action }); await refresh(); }
     catch(e) { error = String(e); }
   }
+  async function openMediaSource(){
+    if(!probe?.media.available||!probe.media.source)return;
+    error='';
+    try { await invoke('open_media_source',{source:probe.media.source,title:probe.media.title}); }
+    catch(cause){ error=String(cause); }
+  }
   async function loadAudioDevices(){
     try { outputDevices=await invoke<OutputDevice[]>('audio_devices'); audioError=''; }
     catch(cause){ audioError=String(cause); outputDevices=[]; }
@@ -288,7 +294,7 @@
     {#each probe?.drives ?? [] as drive}{#if driveVisible(drive.name)}<div class="drive"><div class="row"><span>{drive.name}</span></div><div class="bar slim"><i style={`width:${drive.total ? (drive.total-drive.available)/drive.total*100 : 0}%`}></i></div></div>{/if}{/each}
   </section>{/if}
   {#if id==='controls'&&sectionVisible(id)}<section class="card integrations">
-    <div class="integration media-line"><span class="media-title">{probe?.media.available ? mediaLabel(probe.media) : probe?.media.message ?? 'Checking media…'}</span></div>
+     <div class="integration media-line">{#if probe?.media.available}<button class="media-title media-link" title="Open media application" onclick={()=>void openMediaSource()} disabled={!probe.media.source}>{mediaLabel(probe.media)}</button>{:else}<span class="media-title">{probe?.media.message ?? 'Checking media…'}</span>{/if}</div>
     <div class="integration audio-line"><div class="inline-controls"><button class="icon-button" aria-label="Play or pause" title="Play or pause" disabled={!probe?.media.available} onclick={() => media('toggle')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7L8 5zM4 5v14" /></svg></button><button class="icon-button" aria-label="Next track" title="Next track" disabled={!probe?.media.available} onclick={() => media('next')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l11 7-11 7V5zM19 5v14" /></svg></button><input aria-label="Master volume" type="range" min="0" max="100" value={Math.round((probe?.audio.volume ?? 0) * 100)} disabled={!probe?.audio.available} oninput={changeVolume} /><button class="icon-button" aria-label={probe?.audio.muted ? 'Unmute' : 'Mute'} title={probe?.audio.muted ? 'Unmute' : 'Mute'} onclick={toggleMute} disabled={!probe?.audio.available}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" />{#if probe?.audio.muted}<path d="m16 9 5 6m0-6-5 6" />{:else}<path d="M16 9a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12" />{/if}</svg></button></div></div>
     <div class="integration bin-line"><span>Recycle bin · {probe?.recycle_bin.message ?? 'Checking…'}</span><div class="inline-controls"><button class="icon-button" aria-label="Open recycle bin" title="Open recycle bin" onclick={openBin}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /><path d="m14 3 3-2m-3 0 3 2" /></svg></button><button class="icon-button" aria-label="Empty recycle bin" title="Empty recycle bin" onclick={emptyBin} disabled={!probe?.recycle_bin.available || !probe.recycle_bin.items}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1 14H5L4 7zm3 0V4h10v3M9 11v6m6-6v6" /></svg></button></div></div>
   </section>{/if}
@@ -308,7 +314,7 @@
   main.minimal .drag-handle{min-height:30px;align-self:stretch}
   button:focus-visible,input:focus-visible{outline:2px solid var(--tint);outline-offset:2px}
    .shortcut-row{display:flex;gap:6px}.shortcut-row input{min-width:0;flex:1;background:#ffffff0c;border:1px solid #ffffff24;border-radius:6px;padding:6px;color:#eef1f5;font:inherit}.shortcut-row button{flex:0 0 auto}.shortcut-help,.shortcut-status{font-size:10px;color:#aab2bf;margin-top:4px}.shortcut-status{color:#dbe2ec;overflow-wrap:anywhere}
-   .audio-setting select{max-width:220px;min-width:0;background:#ffffff0c;border:1px solid #ffffff24;border-radius:6px;padding:5px;color:#eef1f5;font:inherit}.setting-help{font-size:10px;color:#aab2bf;margin:3px 0 6px}.error-text{color:#ff9f9f}.mixer-row{display:flex;align-items:center;gap:6px;margin:5px 0}.mixer-name{width:110px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dbe2ec}.mixer-row input[type=range]{flex:1;min-width:45px}.mixer-row .small{flex:0 0 auto;padding:4px 6px;font-size:10px}.update-row{display:flex;align-items:center;gap:8px;margin-top:6px}.update-row a{color:var(--tint);font-size:11px}.update-available{color:#9fe3b0;font-size:11px}
+   .audio-setting select{max-width:220px;min-width:0;background:#282c34;border:1px solid #ffffff24;border-radius:6px;padding:5px;color:#eef1f5;color-scheme:dark;font:inherit}.audio-setting select option{background:#282c34;color:#eef1f5}.setting-help{font-size:10px;color:#aab2bf;margin:3px 0 6px}.error-text{color:#ff9f9f}.mixer-row{display:flex;align-items:center;gap:6px;margin:5px 0}.mixer-name{width:110px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#dbe2ec}.mixer-row input[type=range]{flex:1;min-width:45px}.mixer-row .small{flex:0 0 auto;padding:4px 6px;font-size:10px}.update-row{display:flex;align-items:center;gap:8px;margin-top:6px}.update-row a{color:var(--tint);font-size:11px}.update-available{color:#9fe3b0;font-size:11px}.media-link{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#dbe2ec;cursor:pointer}.media-link:hover:not(:disabled){color:var(--tint);text-decoration:underline}.media-link:disabled{cursor:default;opacity:1}
    input[type="range"],input[type="checkbox"]{accent-color:var(--tint)}
   input[type="color"]{color-scheme:dark;border:1px solid color-mix(in srgb,var(--tint),white 24%);border-radius:5px;background:#ffffff10;padding:2px}
 </style>
