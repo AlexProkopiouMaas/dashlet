@@ -189,7 +189,7 @@
   async function openMediaSource(){
     if(!probe?.media.available||!probe.media.source)return;
     error='';
-    try { await invoke('open_media_source',{source:probe.media.source}); }
+    try { await invoke('open_media_source',{source:probe.media.source,title:probe.media.title}); }
     catch(cause){ error=String(cause); }
   }
   async function loadAudioDevices(){
