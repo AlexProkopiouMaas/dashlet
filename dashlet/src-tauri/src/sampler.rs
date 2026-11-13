@@ -20,6 +20,7 @@ static INTEREST: AtomicU8 = AtomicU8::new(15);
 static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
 static FORCE_CONTROLS: AtomicBool = AtomicBool::new(false);
 static SNAPSHOT: OnceLock<Mutex<Option<Probe>>> = OnceLock::new();
+static OUTPUT_DEVICE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 fn interest(settings: &UserSettings) -> u8 {
     [
@@ -35,6 +36,8 @@ fn interest(settings: &UserSettings) -> u8 {
 
 pub(super) fn configure(settings: &UserSettings) {
     INTEREST.store(interest(settings), Ordering::Release);
+    let selected = OUTPUT_DEVICE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut value) = selected.lock() { *value = settings.output_device.clone(); }
 }
 pub(super) fn settings_open(open: bool) {
     SETTINGS_OPEN.store(open, Ordering::Release);
@@ -70,6 +73,7 @@ fn record_cpu(history: &mut VecDeque<(u64, f32)>, now_ms: u64, value: f32) {
 
 pub(super) fn start(app: tauri::AppHandle, settings: &UserSettings) {
     configure(settings);
+    let output_device = settings.output_device.clone();
     SNAPSHOT.get_or_init(|| Mutex::new(None));
     std::thread::spawn(move || {
         // System::new_all scans processes which this dashboard never displays.
@@ -103,6 +107,7 @@ pub(super) fn start(app: tauri::AppHandle, settings: &UserSettings) {
                 volume: 0.0,
                 muted: false,
                 available: false,
+                device_id: output_device.clone(),
                 message: "Checking audio…".into(),
             },
             recycle_bin: BinStatus {
@@ -196,7 +201,8 @@ pub(super) fn start(app: tauri::AppHandle, settings: &UserSettings) {
                             Duration::from_secs(watchers.audio_interval()),
                         )
                     {
-                        probe.audio = super::audio_status();
+                        let selected = OUTPUT_DEVICE.get().and_then(|value| value.lock().ok().and_then(|value| value.clone()));
+                        probe.audio = super::audio::status(selected.as_deref());
                         audio_at = Some(tick);
                     }
                     if force || due(tick, bin_at, Duration::from_secs(15)) {
