@@ -4,7 +4,7 @@
 
 Build a polished personal Windows utility that opens a compact dashboard from the system tray. The entire dashboard can be pinned to the desktop or placed above other windows. Linux follows after the Windows release.
 
-Release status: v0.1.0 is published for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.1.0). The installer is unsigned and updates are manual. Windows 10 and ARM64 are not declared supported.
+Release status: v0.1.0 is published for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.1.0). The installer is unsigned; the new in-app updater checks GitHub releases but remains subject to manual confirmation and unsigned-installer trust. Windows 10 and ARM64 are not declared supported.
 
 Confirmed first-release scope:
 - CPU total usage and recent history.
@@ -15,7 +15,7 @@ Confirmed first-release scope:
 - Recycle bin: open and empty, with confirmation before emptying.
 - Show/hide and reorder sections; choose displayed drives.
 - Compact dark appearance, customizable tint and background opacity.
-- Installer, optional start at login, saved settings, manual updates.
+- Installer, optional start at login, saved settings, update checking with manual installation confirmation.
 
 ## Recommended implementation
 
@@ -198,6 +198,13 @@ Missing-runtime attempt 1 (2026-11-08): The clone was started with NAT disconnec
 Missing-runtime attempt 2 passed (2026-11-08): On the restored `Dashlet-M5-Windows10` clone (Windows 10 Home build 19045, UUID `5b0bdee1-258d-49ea-bf7f-0daf00b9b3c3`), Microsoft's loader API confirmed `ERROR_FILE_NOT_FOUND` before setup while NAT was disconnected. After host reconnection, the exact NSIS URL returned HTTP 200; `setupDescendants` includes `MicrosoftEdgeWebview2Setup.exe` under `Dashlet_0.1.0_x64-setup.exe`, setup exit code was 0, and the post-setup loader API found WebView2 `157.0.4341.42`. The installed-release harness passed fresh install/version/shortcut/startup-off checks, first-run UI with live CPU/version, startup enable/disable through UI with HKLM unchanged, 15-second hidden autostart, same-instance reveal/tool-window styles, user preference retention after restart, and uninstall retaining settings while removing the app/registration/shortcut. Actual Windows sign-in was not tested; this is bootstrapper evidence on a clone of an existing Windows 10 installation, not a clean Windows 10 install or Windows 10 support certification. Evidence: `windows10-vm-bootstrapper.json`, `windows10-vm-installer.json`, `windows10-vm-ui.json`, and two app-only screenshots in `docs/validation/milestone-5-evidence/`. After evidence preservation, the user powered off the clone and the host restored its rollback snapshot; the clone remains powered off with NAT disconnected and no transient shares. The separate source Windows 10 VM was previously observed `aborted`, but the latest read-only status reports it running with `Snapshot 2` current. This agent did not act on it; its earlier live-snapshot save failure remains a limitation.
 
 Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `npm.cmd run check` reported zero errors/warnings, `npm.cmd run build` passed, and `cargo test --manifest-path src-tauri/Cargo.toml --lib` passed (27/27). PowerShell parsing for the two installer harness scripts, staged manifest hashes and `git diff --check` also pass. PR #5 merged to `master`; v0.1.0 was published with the tested installer and SHA-256 checksum. After the successful installer test, clone NAT was disconnected. The user powered off the clone and the host restored the rollback snapshot; it remains powered off. The separate source Windows 10 VM was observed aborted earlier, but a later read-only check reports it running with `Snapshot 2` current; this agent did not act on it.
+
+## Roadmap progress (2026-11-13)
+
+- Audio output selection and per-app mixer implementation is now present for Windows. Dashlet enumerates active render endpoints with friendly names, persists the selected endpoint in version 3 settings, controls that endpoint's master volume/mute without changing Windows' default output, and exposes active `IAudioSessionManager2` sessions with per-app volume/mute controls. Unsupported platforms return clear native errors. Runtime verification with multiple real output devices and active applications remains pending.
+- In-app update checking and installation is now present. Settings can query the GitHub latest-release API, show the available version/release notes, download the x64 NSIS installer, launch it with `/UPDATE`, and exit Dashlet for replacement. The installer URL is restricted to this repository's release-download path. Updates remain unsigned/manual-trust installs because the existing release pipeline has no signing key; checksum/signature verification and a successful newer-release runtime exercise remain pending.
+- Linux support is intentionally not implemented in this Windows checkout; platform adapters and desktop/tray validation will be completed on Aloressystem.
+- Implementation validation: `npm.cmd test` passed (1/1), `npm.cmd run check` reported zero diagnostics, `npm.cmd run build` passed, `cargo check` passed, `cargo test --lib` passed (28/28), `git diff --check` passed, and `npm.cmd run tauri build -- --debug` produced the x64 NSIS bundle `Dashlet_0.1.0_x64-setup.exe` (4.09 MiB). Native audio selection/mixer behavior with multiple live devices/apps and a successful newer-release download/upgrade remain runtime checks, not claimed by these build tests. The current environment's direct GitHub latest-release probe returned HTTP 404, so no network update result is claimed.
 
 ## Roadmap
 

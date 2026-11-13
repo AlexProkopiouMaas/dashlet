@@ -3,12 +3,15 @@ mod sampler;
 mod shortcuts;
 mod integration_events;
 mod startup;
+mod audio;
+mod updates;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, WebviewWindow,
 };
 use std::sync::{Mutex, OnceLock};
+use audio::{AudioStatus, MixerSession, OutputDevice};
 #[cfg(windows)]
 use std::time::Instant;
 #[cfg(windows)]
@@ -33,9 +36,10 @@ struct UserSettings {
     locked: bool,
     position: Option<(i32, i32)>,
     shortcut: String,
+    output_device: Option<String>,
 }
 impl Default for UserSettings {
-    fn default() -> Self { Self { version: 2, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None, shortcut: "Ctrl+Alt+D".into() } }
+    fn default() -> Self { Self { version: 3, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None, shortcut: "Ctrl+Alt+D".into(), output_device: None } }
 }
 fn settings_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -45,8 +49,9 @@ fn settings_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
 fn normalize_settings(mut settings: UserSettings) -> UserSettings {
     if settings.version == 1 {
         settings.all_drives = settings.drives.is_empty();
-        settings.version = 2;
-    } else if settings.version != 2 { settings = UserSettings::default(); }
+        settings.version = 3;
+    } else if settings.version == 2 { settings.version = 3; }
+    else if settings.version != 3 { settings = UserSettings::default(); }
     let valid_sections = UserSettings::default().sections;
     settings.sections.retain(|s| valid_sections.contains(s));
     for section in valid_sections { if !settings.sections.contains(&section) { settings.sections.push(section); } }
@@ -69,7 +74,7 @@ fn load_settings(app: tauri::AppHandle) -> Result<UserSettings, String> {
 }
 #[tauri::command]
 fn save_settings(app: tauri::AppHandle, mut settings: UserSettings, retry_shortcut:Option<bool>) -> Result<(), String> {
-    settings.version = 2;
+    settings.version = 3;
     if !settings.tint.starts_with('#') || settings.tint.len() != 7 || !settings.tint[1..].bytes().all(|b| b.is_ascii_hexdigit()) { return Err("Tint must be a six-digit hex color".into()); }
     settings.opacity = settings.opacity.clamp(35, 100);
     settings.shortcut=settings.shortcut.trim().into();
@@ -320,48 +325,50 @@ fn control_media_inner(action:String)->Result<(),String>{
     #[cfg(not(windows))] { let _=action; Err("Not supported".into()) }
 }
 
-#[derive(Clone, PartialEq, Serialize)]
-struct AudioStatus { volume: f32, muted: bool, available: bool, message: String }
-
-#[cfg(windows)]
-fn with_audio<T>(f: impl FnOnce(&windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume) -> windows::core::Result<T>) -> windows::core::Result<T> {
-    use windows::Win32::{Media::Audio::{eConsole,eRender,IMMDeviceEnumerator}, System::Com::{CoCreateInstance,CoInitializeEx,CLSCTX_ALL,COINIT_MULTITHREADED}};
-    use windows::core::GUID;
-    unsafe {
-        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let already_initialized = init == windows::core::HRESULT(0x80010106u32 as i32);
-        if init.is_err() && !already_initialized { return Err(windows::core::Error::from_hresult(init)); }
-        let result = (|| {
-            let clsid = GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E);
-            let enumerator: IMMDeviceEnumerator = CoCreateInstance(&clsid, None, CLSCTX_ALL)?;
-            let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole)?;
-            let endpoint = device.Activate::<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume>(CLSCTX_ALL, None)?;
-            f(&endpoint)
-        })();
-        if !already_initialized { windows::Win32::System::Com::CoUninitialize(); }
-        result
-    }
+#[tauri::command]
+fn audio_devices() -> Result<Vec<OutputDevice>, String> {
+    audio::devices().map_err(|error| error.to_string())
 }
-
-#[cfg(windows)]
-fn audio_status() -> AudioStatus {
-    match with_audio(|ep| unsafe { Ok(AudioStatus { volume:ep.GetMasterVolumeLevelScalar()?, muted:ep.GetMute()?.as_bool(), available:true, message:"Default output".into() }) }) {
-        Ok(s) => s,
-        Err(e) => AudioStatus { volume:0.0, muted:false, available:false, message:e.to_string() },
-    }
-}
-#[cfg(not(windows))]
-fn audio_status() -> AudioStatus { AudioStatus { volume:0.0, muted:false, available:false, message:"Not supported".into() } }
 
 #[tauri::command]
-fn set_master_volume(volume: f32) -> Result<(), String> {
-    #[cfg(windows)] { with_audio(|ep| unsafe { ep.SetMasterVolumeLevelScalar(volume.clamp(0.0,1.0), std::ptr::null()) }).map_err(|e| e.to_string()) }
-    #[cfg(not(windows))] { let _=volume; Err("Not supported".into()) }
+fn audio_sessions(device_id: Option<String>) -> Result<Vec<MixerSession>, String> {
+    audio::sessions(device_id.as_deref()).map_err(|error| error.to_string())
 }
+
 #[tauri::command]
-fn set_master_mute(muted: bool) -> Result<(), String> {
-    #[cfg(windows)] { with_audio(|ep| unsafe { ep.SetMute(muted, std::ptr::null()) }).map_err(|e| e.to_string()) }
-    #[cfg(not(windows))] { let _=muted; Err("Not supported".into()) }
+async fn set_master_volume(volume: f32, device_id: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio::set_volume(device_id.as_deref(), volume).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn set_master_mute(muted: bool, device_id: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio::set_mute(device_id.as_deref(), muted).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn set_mixer_volume(device_id: Option<String>, session_id: String, volume: f32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio::set_session_volume(device_id.as_deref(), &session_id, volume).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn set_mixer_mute(device_id: Option<String>, session_id: String, muted: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || audio::set_session_mute(device_id.as_deref(), &session_id, muted).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<updates::UpdateInfo, String> {
+    tauri::async_runtime::spawn_blocking(updates::check).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<updates::UpdateInfo, String> {
+    let result = tauri::async_runtime::spawn_blocking(updates::install).await.map_err(|error| error.to_string())??;
+    app.exit(0);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -1015,7 +1022,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
+        .invoke_handler(tauri::generate_handler![system_probe, complete_panel_startup, shortcut_status, start_at_login_status, set_start_at_login, set_monitor_settings_open, set_master_volume, set_master_mute, audio_devices, audio_sessions, set_mixer_volume, set_mixer_mute, check_for_updates, install_update, media_key, control_media, set_pin_mode, set_panel_size, fit_panel_height, set_panel_position, get_panel_position, position_has_connected_monitor, load_settings, save_settings, set_popup_dialog, hide_popup, open_recycle_bin, empty_recycle_bin])
         .setup(move |app| {
             let saved=load_settings(app.handle().clone()).unwrap_or_default();
             shortcuts::initialize(app.handle(),&saved.shortcut);
@@ -1266,7 +1273,7 @@ mod milestone_three_tests {
     fn migrates_v1_drive_selection_without_losing_visibility_choice() {
         let legacy = UserSettings { version:1, drives:vec!["D: (Data)".into()], ..UserSettings::default() };
         let migrated = normalize_settings(legacy);
-        assert_eq!(migrated.version,2);
+        assert_eq!(migrated.version,3);
         assert!(!migrated.all_drives);
         assert_eq!(migrated.drives,vec!["D: (Data)"]);
     }
