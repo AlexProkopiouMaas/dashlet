@@ -37,7 +37,7 @@ Monitoring and Windows controls run in the Rust backend. Hidden panels stop rend
 
 ## Using Dashlet
 
-Click the tray icon to open the popup, or press **Ctrl+Alt+D**. Change or disable that shortcut in Settings. Use **Full/Minimal** to switch views, the monitor button to pin to the desktop, and the pin button for always-on-top mode. Drag a pinned panel by its header; enable **Lock position** to keep it in place.
+Hover over the tray icon to open the popup, or click the icon to toggle it. The popup closes after the pointer leaves unless you move the pointer into the Dashlet window. You can also press **Ctrl+Alt+D**. Change or disable that shortcut in Settings. Use **Full/Minimal** to switch views, the monitor button to pin to the desktop, and the pin button for always-on-top mode. Drag a pinned panel by its header; enable **Lock position** to keep it in place.
 
 The tray menu includes **Show Dashlet**, **Recover panel as popup** and **Quit**. Startup is off by default; enable it in Settings if wanted. A login launch starts hidden in the tray.
 
