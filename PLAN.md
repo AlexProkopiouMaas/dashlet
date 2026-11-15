@@ -227,3 +227,5 @@ Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `
 - v0.2.3 verification: `npm.cmd test` passed (1/1), `npm.cmd run check` passed with zero diagnostics, `npm.cmd run build` passed, and `cargo test --manifest-path src-tauri/Cargo.toml --lib` passed (29/29). The user confirmed live hover-to-open and pointer-leave dismissal on this PC. Isolated installer validation passed on [GitHub Actions run 43728460766](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/43728460766): frontend/Rust checks, x64 NSIS installer build, and installed-release lifecycle checks all passed.
 
 - Installer CI follow-up: the initial run exposed an outdated settings fixture in the installed-UI harness (expected version 2 and omitted `output_device`). The fixture was updated to version 3 with `output_device: null`; the subsequent installer validation run passed.
+
+- Published [Dashlet v0.2.3](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.3) with the installer built and validated in run 43728460766. Installer SHA-256: d66807a49a0de57cc183a80d11eedcb1ac74d19ddf50ff31a0b1dd69b5182ab.
