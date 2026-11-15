@@ -220,3 +220,10 @@ Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `
 - Tauri tray support: https://v2.tauri.app/learn/system-tray/
 - Tauri window API: https://v2.tauri.app/reference/javascript/api/namespacewebviewwindow/
 - Windows media session API: https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager
+
+## Tray hover release (2026-11-15)
+
+- The Windows tray icon opens Dashlet on pointer entry and dismisses the popup after pointer leave, unless the pointer has moved into the Dashlet window. The user confirmed live behavior on this PC.
+- v0.2.3 checks on this Windows PC: `npm.cmd test` passed (1/1), `npm.cmd run check` passed with zero diagnostics, `npm.cmd run build` passed, and `cargo test --manifest-path src-tauri/Cargo.toml --lib` passed (29/29). The user confirmed live hover-to-open and pointer-leave dismissal behavior. The isolated installer validation and release bundle are still pending.
+
+- Installer CI follow-up: the v0.2.3 installer built successfully, but the installed-UI harness stopped on a stale settings fixture (expected version 2; app returned version 3 and output_device: null). Updating the harness fixture to match current settings schema before retrying. No installer defect indicated by this assertion.
