@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 static LAST_TRAY_RECT: OnceLock<Mutex<Option<tauri::Rect>>> = OnceLock::new();
 #[cfg(windows)]
 static LAST_TRAY_TOGGLE: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+#[cfg(windows)]
+static TRAY_HOVER_GENERATION: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -1174,6 +1176,38 @@ fn toggle_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
 }
 
 #[cfg(windows)]
+fn show_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
+    TRAY_HOVER_GENERATION.fetch_add(1, Ordering::AcqRel);
+    START_HIDDEN.store(false, Ordering::Release);
+    if let Ok(mut last) = LAST_TRAY_RECT.get_or_init(|| Mutex::new(None)).lock() { *last = Some(rect.clone()); }
+    if let Some(window) = panel_window(app) {
+        if !PANEL_PINNED.load(Ordering::Acquire) {
+            let _ = place_popup(&window, Some(rect));
+        }
+        if !window.is_visible().unwrap_or(false) { let _ = window.show(); }
+    }
+}
+
+#[cfg(windows)]
+fn dismiss_tray_hover(app: &tauri::AppHandle) {
+    use windows_sys::Win32::{Foundation::RECT, UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect}};
+    let generation = TRAY_HOVER_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if TRAY_HOVER_GENERATION.load(Ordering::Acquire) != generation || PANEL_PINNED.load(Ordering::Acquire) { return; }
+        let Some(window) = panel_window(&app) else { return; };
+        if !window.is_visible().unwrap_or(false) { return; }
+        let Ok(hwnd) = window.hwnd() else { return; };
+        let mut cursor = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+        let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let inside_window = unsafe { GetCursorPos(&mut cursor) != 0 && GetWindowRect(hwnd.0, &mut bounds) != 0
+            && cursor.x >= bounds.left && cursor.x < bounds.right && cursor.y >= bounds.top && cursor.y < bounds.bottom };
+        if !inside_window { let _ = window.hide(); }
+    });
+}
+
+#[cfg(windows)]
 fn last_tray_rect() -> Option<tauri::Rect> {
     LAST_TRAY_RECT.get().and_then(|r| r.lock().ok()).and_then(|r| r.clone())
 }
@@ -1233,9 +1267,14 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } = event {
-                        #[cfg(windows)] toggle_tray_popup(tray.app_handle(), rect);
-                        #[cfg(not(windows))] toggle_panel(tray.app_handle());
+                    match event {
+                        #[cfg(windows)] TrayIconEvent::Enter { rect, .. } => show_tray_popup(tray.app_handle(), rect),
+                        #[cfg(windows)] TrayIconEvent::Leave { .. } => dismiss_tray_hover(tray.app_handle()),
+                        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
+                            #[cfg(windows)] toggle_tray_popup(tray.app_handle(), rect);
+                            #[cfg(not(windows))] toggle_panel(tray.app_handle());
+                        }
+                        _ => {}
                     }
                 })
                 .build(app)?;
