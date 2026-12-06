@@ -4,7 +4,7 @@
 
 A compact Windows system dashboard that opens from the tray and can be pinned to the desktop or kept above other windows. Built with Rust, Tauri 2, Svelte and TypeScript.
 
-**Release status:** Dashlet v0.2.4 adds a setting to enable or disable showing the panel when hovering over the tray icon. The repository and release are private, so GitHub access is required to download it. See [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases) for the installer.
+**Release status:** [Dashlet v0.2.4](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4) is the current Windows 11 x64 release. It adds a setting to enable or disable showing the panel when hovering over the tray icon. The repository and release are private, so GitHub access is required to download it. The installer passed the isolated Windows build and installed-release lifecycle checks; see the [release validation report](docs/validation/milestone-5.md) for prior platform validation and limitations.
 
 ## A look at the app
 

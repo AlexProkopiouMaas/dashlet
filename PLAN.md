@@ -4,7 +4,7 @@
 
 Build a polished personal Windows utility that opens a compact dashboard from the system tray. The entire dashboard can be pinned to the desktop or placed above other windows. Linux follows after the Windows release.
 
-Release status: v0.2.2 is prepared for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.2). The repository is private and the installer is unsigned; the in-app updater checks GitHub releases but requires repository access and remains subject to manual confirmation and unsigned-installer trust. Windows 10 and ARM64 are not declared supported.
+Release status: v0.2.4 is published for Windows 11 x64 at [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4). The repository is private and the installer is unsigned; the in-app updater checks GitHub releases but requires repository access and remains subject to manual confirmation and unsigned-installer trust. Windows 10 and ARM64 are not declared supported.
 
 Confirmed first-release scope:
 - CPU total usage and recent history.
@@ -229,3 +229,10 @@ Final verification (2026-11-08): from `dashlet/`, `npm.cmd test` passed (1/1), `
 - Installer CI follow-up: the initial run exposed an outdated settings fixture in the installed-UI harness (expected version 2 and omitted `output_device`). The fixture was updated to version 3 with `output_device: null`; the subsequent installer validation run passed.
 
 - Published [Dashlet v0.2.3](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.3) with the installer built and validated in run 43728460766. Installer SHA-256: d66807a49a0de57cc183a80d11eedcb1ac74d19ddf50ff31a0b1dd69b5182ab.
+
+## Configurable tray hover and v0.2.4 release (2026-12-06)
+
+- Added the persisted **Show on taskbar icon hover** setting, enabled by default, so users can disable opening the panel when the tray icon is hovered. Existing settings remain in the per-user app config directory and are retained during update installs.
+- Updated first-run defaults and the isolated installer UI fixture for the new setting. Local checks passed: `npm.cmd test` (1/1), `npm.cmd run check` (0 diagnostics), `npm.cmd run build`, `cargo test --manifest-path src-tauri/Cargo.toml --lib` (29/29), and `git diff --check`.
+- Built the v0.2.4 Windows x64 NSIS installer in [GitHub Actions run 47592074164](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/47592074164). The first installed-release check caught a stale expected-default fixture; after updating it, the artifact-reuse validation passed in [run 47594035254](https://github.com/AlexProkopiouMaas/dashlet/actions/runs/47594035254).
+- Published [Dashlet v0.2.4](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4). Installer SHA-256: `adb8a3c1e51123df1ab395280198a64fbe6f1bcf77907cf0c2153f18f1830562`.
