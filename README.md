@@ -4,7 +4,7 @@
 
 A compact Windows system dashboard that opens from the tray and can be pinned to the desktop or kept above other windows. Built with Rust, Tauri 2, Svelte and TypeScript.
 
-**Release status:** [Dashlet v0.2.3](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.3) is the current Windows 11 x64 release. The repository and release are private, so GitHub access is required to download it. Install and lifecycle checks passed on a clean Windows 11 VM. The missing-WebView2 bootstrapper path also passed in a snapshot-protected clone of an existing Windows 10 installation; that does not certify Windows 10 support. See the [release validation report](docs/validation/milestone-5.md) for the evidence and remaining limitations.
+**Release status:** Dashlet v0.2.4 adds a setting to enable or disable showing the panel when hovering over the tray icon. The repository and release are private, so GitHub access is required to download it. See [GitHub Releases](https://github.com/AlexProkopiouMaas/dashlet/releases) for the installer.
 
 ## A look at the app
 
@@ -45,7 +45,7 @@ The tray menu includes **Show Dashlet**, **Recover panel as popup** and **Quit**
 
 The current tested target is **Windows 11 x64** with Microsoft Edge WebView2. The per-user NSIS installer can bootstrap WebView2 if it is missing, which may require an internet connection. Windows 10 and ARM64 have not been validated; Linux is planned for later.
 
-Download the [Dashlet v0.2.3 Windows x64 installer](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.3). See the [Windows installation guide](docs/release/windows.md) for install, update and uninstall instructions. The installer is not code-signed, so Windows SmartScreen may show a publisher warning.
+Download the [Dashlet v0.2.4 Windows x64 installer](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4). See the [Windows installation guide](docs/release/windows.md) for install, update and uninstall instructions. The installer is not code-signed, so Windows SmartScreen may show a publisher warning.
 
 Preferences live under `%APPDATA%\com.dashlet.app`, separately from the installed executable. The documented `/UPDATE` installer mode preserves preferences and startup registration. On full uninstall, leave the optional app-data removal checkbox unchecked to retain preferences.
 

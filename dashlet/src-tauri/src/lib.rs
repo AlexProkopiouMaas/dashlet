@@ -39,9 +39,10 @@ struct UserSettings {
     position: Option<(i32, i32)>,
     shortcut: String,
     output_device: Option<String>,
+    show_on_hover: bool,
 }
 impl Default for UserSettings {
-    fn default() -> Self { Self { version: 3, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None, shortcut: "Ctrl+Alt+D".into(), output_device: None } }
+    fn default() -> Self { Self { version: 3, sections: vec!["cpu".into(),"memory".into(),"drives".into(),"controls".into()], hidden: vec![], drives: vec![], all_drives: true, tint: "#2491ef".into(), opacity: 95, mode: "popup".into(), locked: false, position: None, shortcut: "Ctrl+Alt+D".into(), output_device: None, show_on_hover: true } }
 }
 fn settings_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
@@ -1268,7 +1269,7 @@ pub fn run() {
                 })
                 .on_tray_icon_event(|tray, event| {
                     match event {
-                        #[cfg(windows)] TrayIconEvent::Enter { rect, .. } => show_tray_popup(tray.app_handle(), rect),
+                        #[cfg(windows)] TrayIconEvent::Enter { rect, .. } => { if load_settings(tray.app_handle().clone()).map(|s| s.show_on_hover).unwrap_or(true) { show_tray_popup(tray.app_handle(), rect); } },
                         #[cfg(windows)] TrayIconEvent::Leave { .. } => dismiss_tray_hover(tray.app_handle()),
                         TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
                             #[cfg(windows)] toggle_tray_popup(tray.app_handle(), rect);
