@@ -40,7 +40,7 @@ try {
   assert.deepEqual({ ...defaults, position: null }, {
     version: 3, sections: ['cpu', 'memory', 'drives', 'controls'], hidden: [],
     drives: [], all_drives: true, tint: '#2491ef', opacity: 95,
-    mode: 'popup', locked: false, position: null, shortcut: 'Ctrl+Alt+D', output_device: null
+    mode: 'popup', locked: false, position: null, shortcut: 'Ctrl+Alt+D', output_device: null, show_on_hover: true
   });
   report.firstRunDefaults = defaults;
   await page.locator('main').screenshot({ path: path.join(reportDirectory, 'first-run-minimal.png') });
