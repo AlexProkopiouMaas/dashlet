@@ -1185,23 +1185,25 @@ fn show_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
         if !PANEL_PINNED.load(Ordering::Acquire) {
             let _ = place_popup(&window, Some(rect));
         }
+        // Keep Tao's VISIBLE flag in sync: a native-only show makes its later
+        // hide() a no-op when the cached flag still says the panel is hidden.
+        if !window.is_visible().unwrap_or(false) { let _ = window.show(); }
         if !PANEL_PINNED.load(Ordering::Acquire) {
             // Showing an already-visible popup does not raise it. Hover should
-            // reveal it above normal apps without taking their keyboard focus
-            // or changing the user's persistent pin mode.
+            // reveal it above normal apps without changing the persistent pin
+            // mode. The raise itself does not activate the window.
             use windows_sys::Win32::UI::WindowsAndMessaging::{
-                SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+                SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
             };
             if let Ok(hwnd) = window.hwnd() {
                 if unsafe { SetWindowPos(hwnd.0, HWND_TOP, 0, 0, 0, 0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW) } == 0 {
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE) } == 0 {
                     eprintln!("Windows could not show the tray hover popup: {}", std::io::Error::last_os_error());
                 }
             }
-        } else if !window.is_visible().unwrap_or(false) {
-            let _ = window.show();
         }
     }
+    dismiss_tray_hover(app);
 }
 
 #[cfg(windows)]
@@ -1211,15 +1213,32 @@ fn dismiss_tray_hover(app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(250));
-        if TRAY_HOVER_GENERATION.load(Ordering::Acquire) != generation || PANEL_PINNED.load(Ordering::Acquire) { return; }
-        let Some(window) = panel_window(&app) else { return; };
-        if !window.is_visible().unwrap_or(false) { return; }
-        let Ok(hwnd) = window.hwnd() else { return; };
-        let mut cursor = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
-        let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-        let inside_window = unsafe { GetCursorPos(&mut cursor) != 0 && GetWindowRect(hwnd.0, &mut bounds) != 0
-            && cursor.x >= bounds.left && cursor.x < bounds.right && cursor.y >= bounds.top && cursor.y < bounds.bottom };
-        if !inside_window { let _ = window.hide(); }
+        // Track the whole hover session, including icon -> panel -> elsewhere.
+        // A non-activating popup may never receive a focus-loss event, and the
+        // tray backend need not deliver Leave after a stationary pointer.
+        loop {
+            if TRAY_HOVER_GENERATION.load(Ordering::Acquire) != generation || PANEL_PINNED.load(Ordering::Acquire) { return; }
+            let Some(window) = panel_window(&app) else { return; };
+            if !window.is_visible().unwrap_or(false) { return; }
+            let Ok(hwnd) = window.hwnd() else { return; };
+            let mut cursor = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+            let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if unsafe { GetCursorPos(&mut cursor) == 0 || GetWindowRect(hwnd.0, &mut bounds) == 0 } { return; }
+            let inside_window = cursor.x >= bounds.left && cursor.x < bounds.right
+                && cursor.y >= bounds.top && cursor.y < bounds.bottom;
+            let inside_tray = last_tray_rect().is_some_and(|rect| {
+                let position = rect.position.to_physical::<i32>(window.scale_factor().unwrap_or(1.0));
+                let size = rect.size.to_physical::<u32>(window.scale_factor().unwrap_or(1.0));
+                point_in_monitor_bounds(cursor.x, cursor.y, position, size)
+            });
+            if !inside_window && !inside_tray && !PANEL_DIALOG_OPEN.load(Ordering::Acquire) {
+                // Re-entry supersedes this session even if it happened while the
+                // native bounds were being sampled.
+                if TRAY_HOVER_GENERATION.load(Ordering::Acquire) == generation { let _ = window.hide(); }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     });
 }
 
