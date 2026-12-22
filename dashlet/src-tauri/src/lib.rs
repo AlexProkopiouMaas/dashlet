@@ -1185,7 +1185,22 @@ fn show_tray_popup(app: &tauri::AppHandle, rect: tauri::Rect) {
         if !PANEL_PINNED.load(Ordering::Acquire) {
             let _ = place_popup(&window, Some(rect));
         }
-        if !window.is_visible().unwrap_or(false) { let _ = window.show(); }
+        if !PANEL_PINNED.load(Ordering::Acquire) {
+            // Showing an already-visible popup does not raise it. Hover should
+            // reveal it above normal apps without taking their keyboard focus
+            // or changing the user's persistent pin mode.
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            };
+            if let Ok(hwnd) = window.hwnd() {
+                if unsafe { SetWindowPos(hwnd.0, HWND_TOP, 0, 0, 0, 0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW) } == 0 {
+                    eprintln!("Windows could not show the tray hover popup: {}", std::io::Error::last_os_error());
+                }
+            }
+        } else if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+        }
     }
 }
 
