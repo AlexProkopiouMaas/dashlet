@@ -4,7 +4,7 @@
 
 A compact Windows system dashboard that opens from the tray and can be pinned to the desktop or kept above other windows. Built with Rust, Tauri 2, Svelte and TypeScript.
 
-**Release status:** [Dashlet v0.2.4](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4) is the current Windows 11 x64 release. It adds a setting to enable or disable showing the panel when hovering over the tray icon. The repository and release are private, so GitHub access is required to download it. The installer passed the isolated Windows build and installed-release lifecycle checks; see the [release validation report](docs/validation/milestone-5.md) for prior platform validation and limitations.
+**Release status:** [Dashlet v0.2.5](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.5) is the current Windows 11 x64 release. It fixes tray-hover visibility above other windows and dismissal after leaving the icon and panel. The repository and release are private, so GitHub access is required to download it. This fix passed local build/tests and user-confirmed Windows hover checks; see the [release validation report](docs/validation/milestone-5.md) for prior platform validation and limitations.
 
 ## A look at the app
 
@@ -45,7 +45,7 @@ The tray menu includes **Show Dashlet**, **Recover panel as popup** and **Quit**
 
 The current tested target is **Windows 11 x64** with Microsoft Edge WebView2. The per-user NSIS installer can bootstrap WebView2 if it is missing, which may require an internet connection. Windows 10 and ARM64 have not been validated; Linux is planned for later.
 
-Download the [Dashlet v0.2.4 Windows x64 installer](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.4). See the [Windows installation guide](docs/release/windows.md) for install, update and uninstall instructions. The installer is not code-signed, so Windows SmartScreen may show a publisher warning.
+Download the [Dashlet v0.2.5 Windows x64 installer](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.5). See the [Windows installation guide](docs/release/windows.md) for install, update and uninstall instructions. The installer is not code-signed, so Windows SmartScreen may show a publisher warning.
 
 Preferences live under `%APPDATA%\com.dashlet.app`, separately from the installed executable. The documented `/UPDATE` installer mode preserves preferences and startup registration. On full uninstall, leave the optional app-data removal checkbox unchecked to retain preferences.
 

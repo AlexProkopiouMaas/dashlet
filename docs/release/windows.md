@@ -6,7 +6,7 @@ The current release target is 64-bit Windows 11. Native checks have been perform
 
 ## Install and update
 
-Download [`Dashlet_0.2.3_x64-setup.exe` from the v0.2.3 release](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.3) and run it. The repository and release are private, so GitHub access is required. The installer is per-user and does not require administrator privileges. Follow the Start Menu shortcut or use the system tray icon to show Dashlet.
+Download [`Dashlet_0.2.5_x64-setup.exe` from the v0.2.5 release](https://github.com/AlexProkopiouMaas/dashlet/releases/tag/v0.2.5) and run it. The repository and release are private, so GitHub access is required. The installer is per-user and does not require administrator privileges. Follow the Start Menu shortcut or use the system tray icon to show Dashlet.
 
 Dashlet can check the GitHub latest release from Settings. When a newer x64 installer is available, **Download and install** downloads the repository release asset, starts it with `/UPDATE`, and closes Dashlet so NSIS can replace the installed files. This update mode preserves startup registration as well as preferences. The current installer is unsigned, so Windows may show its normal SmartScreen warning; no cryptographic signature verification is performed by the in-app updater. If the check or download is unavailable, close Dashlet, download the newer installer manually, and run it with `/UPDATE`, then launch the updated app. Keep the existing application identifier (`com.dashlet.app`) across upgrades; preferences are stored separately under `%APPDATA%\com.dashlet.app` and are not part of the install directory.
 
